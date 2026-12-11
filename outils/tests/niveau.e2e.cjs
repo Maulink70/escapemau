@@ -431,6 +431,42 @@ async function scenarioEtapes(navigateur) {
     vus.debut.sac.length === 0 && !vus.debut.lumiere && vus.manette.sac.join() === 'manette' && vus.lumiere.lumiere && vus.cadran.propre.cadran &&
       vus.engrenages.sac.length === 2 && vus.mecanisme.propre.petit && vus.mecanisme.propre.grand && vus.cle.sac.join() === 'cle' && vus.cle.propre.couvercle === 1 && vus.serrure.propre.cle === true,
     JSON.stringify(vus));
+
+  // Dans le noir, le coffret se regarde mais ne se manipule pas
+  await p.evaluate(() => { document.getElementById('menu-test').hidden = true; window.__jeu.sauterA('debut'); });
+  await p.waitForTimeout(500);
+  await coffretVuDe(p, 0, 1.1);
+  let e = await etat(p);
+  verifier('dans le noir, le coffret se regarde quand même de près', e.mode === 'zoom' && e.objetZoome === 'coffret' && !e.lumiere, JSON.stringify([e.mode, e.objetZoome, e.lumiere]));
+  let pos = await aLEcran(p, 'anneau-3');
+  await p.mouse.click(pos.x, pos.y);
+  await p.waitForTimeout(500);
+  verifier('dans le noir, un anneau du cadran ne tourne pas et le jeu dit pourquoi', /trop sombre/.test(await message(p)) && (await etat(p)).pieces['anneau-3'] === 0, await message(p));
+  await photo(p, 'etapes-coffret-dans-le-noir');
+  await p.mouse.move(pos.x - 40, pos.y - 6); await p.mouse.down(); await p.mouse.move(pos.x - 20, pos.y + 50, { steps: 5 }); await p.mouse.up();
+  await p.waitForTimeout(500);
+  e = await etat(p);
+  verifier('dans le noir, glisser sur le cadran ne le fait pas tourner non plus', e.pieces['anneau-1'] === 0 && e.pieces['anneau-2'] === 0 && e.pieces['anneau-3'] === 0, JSON.stringify(e.pieces));
+  await p.evaluate(() => window.__jeu.allumer(true));
+  await p.waitForTimeout(1500);
+  await coffretVuDe(p, 0, 1.1);
+  pos = await aLEcran(p, 'anneau-3');
+  await p.mouse.click(pos.x, pos.y);
+  verifier('la lumière allumée, le même anneau tourne', await attendre(p, () => window.__jeu.etat().pieces['anneau-3'] === 1, null, 15000));
+  await p.evaluate(() => window.__jeu.allumer(false));
+  await p.waitForTimeout(1500);
+  await p.mouse.click(pos.x, pos.y);
+  await p.waitForTimeout(500);
+  verifier('la lumière éteinte de nouveau, le coffret se bloque de nouveau', /trop sombre/.test(await message(p)) && (await etat(p)).pieces['anneau-3'] === 1, await message(p));
+  // Les engrenages ne se posent pas non plus dans le noir
+  await p.evaluate(() => { window.__jeu.sauterA('engrenages'); window.__jeu.allumer(false); });
+  await p.waitForTimeout(1500);
+  await coffretVuDe(p, 0, -1.1);
+  pos = await aLEcran(p, 'coffret');
+  await p.evaluate(([x, y]) => window.__jeu.utiliserA('petit-engrenage', x, y), [pos.x, pos.y]);
+  await p.waitForTimeout(400);
+  e = await etat(p);
+  verifier('dans le noir, un engrenage ne se pose pas sur le coffret', /trop sombre/.test(await message(p)) && e.propre.petit === false && e.sac.includes('petit-engrenage'), (await message(p)) + ' ' + JSON.stringify(e.propre));
   verifier('aucune erreur JavaScript', erreurs.length === 0, JSON.stringify(erreurs));
   await contexte.close();
 }

@@ -277,6 +277,9 @@ export function creerNiveau1(): Niveau {
   // Ce que le niveau retient de l'avancée du joueur.
   let manetteEnPlace = false;
   let cadranResolu = false;
+  /** Le spot éclaire la table. Tant qu'il est éteint, rien ne bouge sur le coffret (demande de Mauro). */
+  let eclaire = false;
+  const TROP_SOMBRE = 'Il fait trop sombre pour toucher au coffret : tu n\'y vois rien. Trouve de la lumière.';
   let petitPose = false;
   let grandPose = false;
   /** Avancée de la manivelle : 0 = couvercle fermé, 1 = levé. */
@@ -591,7 +594,8 @@ export function creerNiveau1(): Niveau {
       cran: 0,
       angle: 0,
       angleCible: 0,
-      disponible: () => !cadranResolu,
+      disponible: () => eclaire && !cadranResolu,
+      refus: () => (eclaire ? null : TROP_SOMBRE),
       surCran: (_cran, moteur) => verifierCadran(moteur),
     });
   });
@@ -643,8 +647,8 @@ export function creerNiveau1(): Niveau {
       fermee: posTiroirCoffret.clone(),
       ouverture: 0,
       cible: 0,
-      disponible: () => cadranResolu,
-      refus: () => 'Ce petit tiroir est verrouillé.',
+      disponible: () => eclaire && cadranResolu,
+      refus: () => (eclaire ? 'Ce petit tiroir est verrouillé.' : TROP_SOMBRE),
     },
     zoneTiroirCoffret,
   );
@@ -656,7 +660,8 @@ export function creerNiveau1(): Niveau {
     nom: 'Petit engrenage',
     article: 'petit-engrenage',
     pris: false,
-    disponible: () => glissiereCoffret.ouverture > 0.8,
+    disponible: () => eclaire && glissiereCoffret.ouverture > 0.8,
+    refus: () => (eclaire ? null : TROP_SOMBRE),
   });
 
   // Face arrière : une platine, une roue déjà en place, et deux axes vides (un fin, un gros).
@@ -703,8 +708,11 @@ export function creerNiveau1(): Niveau {
       cran: 0,
       angle: 0,
       angleCible: 0,
-      disponible: () => petitPose && grandPose && progression < 1,
-      refus: () => (progression >= 1 ? null : 'La manivelle tourne dans le vide : il manque des roues au mécanisme, à l\'arrière.'),
+      disponible: () => eclaire && petitPose && grandPose && progression < 1,
+      refus: () => {
+        if (!eclaire) return TROP_SOMBRE;
+        return progression >= 1 ? null : 'La manivelle tourne dans le vide : il manque des roues au mécanisme, à l\'arrière.';
+      },
     },
     zoneManivelle,
   );
@@ -725,7 +733,8 @@ export function creerNiveau1(): Niveau {
     nom: 'Clé',
     article: 'cle',
     pris: false,
-    disponible: () => progression >= 1,
+    disponible: () => eclaire && progression >= 1,
+    refus: () => (eclaire ? null : TROP_SOMBRE),
   });
 
   coffret.position.set(0, yCoffret, 0);
@@ -740,6 +749,7 @@ export function creerNiveau1(): Niveau {
     zoneCoffret,
     vue([0, yCoffret + 0.09 * ECHELLE_COFFRET, 0], 0.88, 0, 62, { azimutLibre: 180, hauteurMin: 12, hauteurMax: 88, distanceMin: 0.36, glissement: 0.2 }),
     () => {
+      if (!eclaire) return TROP_SOMBRE;
       if (!cadranResolu) return 'Les anneaux du cadran tournent : appuie dessus, ou fais-les tourner du doigt.';
       if (glissiereCoffret.ouverture > 0.8 && !prisePetit.pris) return 'Appuie sur le petit engrenage pour le prendre.';
       if (petitPose && grandPose && progression < 1) return 'Fais tourner la manivelle : appuie dessus, ou tourne-la du doigt.';
@@ -751,8 +761,10 @@ export function creerNiveau1(): Niveau {
     if (!cadranResolu) moteur.noter('cadran');
   };
   /** Les roues se posent à l'arrière du coffret : il faut être de ce côté-là. */
-  const derriereLeCoffret = (moteur: Moteur): string | null =>
-    Math.abs(moteur.azimutDe('coffret')) > 110 ? null : 'Rien ne peut recevoir cette roue de ce côté du coffret. Fais-en le tour.';
+  const derriereLeCoffret = (moteur: Moteur): string | null => {
+    if (!eclaire) return TROP_SOMBRE;
+    return Math.abs(moteur.azimutDe('coffret')) > 110 ? null : 'Rien ne peut recevoir cette roue de ce côté du coffret. Fais-en le tour.';
+  };
   const roueComplete = (moteur: Moteur): void => {
     if (petitPose && grandPose) moteur.message('Les roues s\'emboîtent. Il ne reste qu\'à tourner la manivelle, sur le côté.');
   };
@@ -1426,6 +1438,9 @@ export function creerNiveau1(): Niveau {
     indice({ lumiere, regard }) {
       if (sortieOuverte) return null;
       if (clePosee) return INDICES.porte;
+      if (priseCle.pris) return INDICES.cle;
+      // Dans le noir, le coffret ne répond pas : il faut d'abord allumer. La vitrine et sa boîte, elles, restent libres.
+      if (!lumiere && !(!boiteOuverte && (regard === 'boite' || regard === 'vitrine'))) return INDICES.lumiere;
       if (progression >= 1) return INDICES.cle;
       if (petitPose && grandPose) return INDICES.manivelle;
       // Devant la vitrine ou sa boîte encore fermée, c'est d'elle qu'on parle.
@@ -1435,8 +1450,6 @@ export function creerNiveau1(): Niveau {
         const aLePetit = petitPose || prisePetit.pris;
         return aLePetit && !priseGrand.pris ? INDICES.boite : INDICES.engrenages;
       }
-      // La lumière ne bloque rien, mais elle aide à lire les symboles : on la conseille d'abord.
-      if (!lumiere) return INDICES.lumiere;
       return INDICES.cadran;
     },
     sauver: () => ({
@@ -1481,6 +1494,7 @@ export function creerNiveau1(): Niveau {
       poserSortie();
     },
     reglerLumiere(t: number) {
+      eclaire = t > 0.5;
       ciel.intensity = THREE.MathUtils.lerp(0.6, 1.1, t);
       ciel.color.copy(cielSombre).lerp(cielEclaire, t);
       lune.intensity = THREE.MathUtils.lerp(16, 6, t);
@@ -1500,7 +1514,7 @@ const INDICES: Record<'lumiere' | 'cadran' | 'boite' | 'engrenages' | 'manivelle
     etape: 'lumiere',
     titre: 'Y voir plus clair',
     paliers: [
-      'Il fait bien sombre. Un interrupteur est fixé au mur, à droite de l\'entrée… mais il lui manque quelque chose.',
+      'Il fait bien sombre, et le coffret de la table ne se laisse pas manipuler dans le noir. Un interrupteur est fixé au mur, à droite de l\'entrée… mais il lui manque quelque chose.',
       'Il manque sa manette. Elle est en deux morceaux : fouille le bureau et l\'étagère.',
       'Ouvre le tiroir du bureau et prends la poignée en bois. Prends la tige en laiton sur l\'étagère. Ouvre le sac et glisse l\'une sur l\'autre : tu obtiens une manette. Pose-la sur l\'interrupteur, puis appuie dessus.',
     ],

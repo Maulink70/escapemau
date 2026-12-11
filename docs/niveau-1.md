@@ -24,6 +24,8 @@ Pièce rectangulaire d'environ 6 m × 5 m, vue de dessus avec la porte d'entrée
 
 **Modifié par Mauro le 11/12/2026** : on se déplace librement partout dans la pièce (sol, meubles, murs), même là où il n'y a rien à faire, et tout est accessible et manipulable dès le début, même dans la pénombre. La colonne « Accessible » ci-dessus ne s'applique donc plus ; la lumière sert à bien voir, surtout les symboles.
 
+**Modifié par Mauro le 11/12/2026 (nuit)** : **le coffret de la table reste bloqué tant que la lumière n'est pas allumée**. On peut s'en approcher et le regarder de près dans le noir, mais ses anneaux, son tiroir, sa manivelle et sa clé ne répondent pas, et les engrenages ne s'y posent pas : « Il fait trop sombre pour toucher au coffret : tu n'y vois rien. Trouve de la lumière. ». Si on éteint, il se bloque de nouveau. Tout le reste (bureau, étagère, vitrine et sa boîte, tableau, porte) reste libre dans le noir.
+
 ## Les étapes
 
 ### 1. Faire la lumière
