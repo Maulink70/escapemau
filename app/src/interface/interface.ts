@@ -45,6 +45,7 @@ export class Interface {
   private menuTest = el<HTMLDivElement>('menu-test');
   private actionsExamen = el<HTMLDivElement>('examen-actions');
   private btnExamen = el<HTMLButtonElement>('btn-examen');
+  private descriptionExamen = el<HTMLParagraphElement>('examen-description');
   private btnSac = el<HTMLButtonElement>('btn-sac');
   private btnCarnet = el<HTMLButtonElement>('btn-carnet');
   private bulleCarnet = el<HTMLDivElement>('carnet-bulle');
@@ -122,7 +123,7 @@ export class Interface {
       if (!this.panneauCarnet.hidden) this.fermerCarnet();
       else if (!this.pause.hidden) this.fermerPause();
       else if (!this.enJeu || this.modeCourant === 'fin') return;
-      else if (this.sacOuvert || this.examenCourant || jeu.etat().mode === 'zoom') jeu.revenir();
+      else if (this.sacOuvert || this.examenCourant || jeu.etat().mode === 'zoom' || jeu.etat().porte) jeu.revenir();
       else this.ouvrirPause();
     });
 
@@ -417,22 +418,31 @@ export class Interface {
     this.actionsExamen.hidden = !etat;
     this.hud.classList.toggle('avec-actions', etat !== null);
     if (etat) {
-      this.btnExamen.textContent = etat.action === 'ranger' ? 'Mettre dans le sac' : 'Reposer';
+      this.btnExamen.textContent =
+        etat.action === 'ranger' ? 'Mettre dans le sac' : etat.action === 'remettre' ? 'Remettre dans le sac' : 'Reposer';
       this.lieu(etat.nom);
     }
+    this.descriptionExamen.hidden = !etat?.description;
+    this.descriptionExamen.textContent = etat?.description ?? '';
     this.majBoutons();
+  }
+
+  /** Vrai si ce point de l'écran est sur l'icône du sac ou sur ses carrés. */
+  surLeSac(x: number, y: number): boolean {
+    return this.sacUI.contient(x, y);
   }
 
   sac(etat: EtatSac): void {
     this.sacOuvert = etat.ouvert;
+    this.hud.classList.toggle('sac-ouvert', etat.ouvert);
     this.sacUI.afficher(etat);
     this.majBoutons();
   }
 
   private majBoutons(): void {
     this.btnRetour.hidden = this.modeCourant !== 'zoom' && !this.examenCourant;
-    // Pendant qu'on tient un objet devant les yeux, ou que le sac est déjà ouvert, les icônes s'effacent.
-    const occupe = this.examenCourant !== null || this.sacOuvert;
+    // Pendant qu'on tient un objet devant les yeux, les icônes s'effacent.
+    const occupe = this.examenCourant !== null;
     this.btnSac.hidden = occupe;
     this.btnCarnet.hidden = occupe;
   }

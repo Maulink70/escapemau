@@ -12,6 +12,7 @@ const jeu = new Jeu(canvas, creerNiveau1, {
   mode: (mode, objet) => ui.mode(mode, objet),
   sac: (etat) => ui.sac(etat),
   examen: (etat) => ui.examen(etat),
+  surLeSac: (x, y) => ui.surLeSac(x, y),
   carnet: (entrees, nouvelle) => ui.carnet(entrees, nouvelle),
   changement: () => ui.changement(),
   fin: (resultat) => ui.fin(resultat),

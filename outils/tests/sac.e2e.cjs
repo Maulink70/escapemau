@@ -1,6 +1,7 @@
-// Test de bout en bout de la livraison 2 : pièces qu'on manipule (tiroir, manette,
-// anneaux), objets tenus devant les yeux, sac (ouverture, assemblage, utilisation
-// sur le décor), sortie de la vue rapprochée en dézoomant.
+// Test de bout en bout de la manipulation et du sac : pièces qu'on manipule (tiroir,
+// manette, anneaux), objets tenus devant les yeux (qu'on tourne, ou qu'on attrape pour
+// les emporter), sac (rangée de carrés, assemblage, utilisation sur le décor), sortie
+// de la vue rapprochée en dézoomant.
 // Usage : npm run build && npm test
 //         node outils/tests/sac.e2e.cjs http://localhost:4173 [dossier de captures]
 const { chromium } = require('playwright');
@@ -105,6 +106,20 @@ async function doigts(p) {
   };
 }
 
+/** Fait glisser le regard jusqu'à ce que le point voulu soit bien à l'écran. */
+async function tournerVers(p, id) {
+  const { width: l, height: h } = p.viewportSize();
+  for (let i = 0; i < 16; i++) {
+    const pos = await aLEcran(p, id);
+    if (pos.devant && pos.x > l * 0.2 && pos.x < l * 0.8 && pos.y > h * 0.15 && pos.y < h * 0.8) return pos;
+    const dx = pos.derriere ? 220 : pos.x < l * 0.2 ? 160 : pos.x > l * 0.8 ? -160 : 0;
+    const dy = pos.derriere ? 0 : pos.y > h * 0.8 ? -90 : pos.y < h * 0.15 ? 90 : 0;
+    await p.mouse.move(l / 2, h / 2); await p.mouse.down(); await p.mouse.move(l / 2 + dx, h / 2 + dy, { steps: 4 }); await p.mouse.up();
+    await p.waitForTimeout(350);
+  }
+  return aLEcran(p, id);
+}
+
 async function ouvrir(navigateur, options) {
   const contexte = await navigateur.newContext({ serviceWorkers: 'block', ...options });
   const p = await contexte.newPage();
@@ -131,6 +146,9 @@ async function scenarioOrdinateur(navigateur) {
   let c = await centre(p, '#btn-sac');
   verifier("l'icône du sac est en bas à gauche", (await p.isVisible('#btn-sac')) && c.gauche < 40 && c.bas > 680 && c.l >= 56, JSON.stringify(c));
   verifier('sac vide : pas de pastille de nombre', !(await p.isVisible('#sac-nombre')));
+  await p.click('#btn-sac');
+  await p.waitForTimeout(250);
+  verifier('sac vide : il ne s\'ouvre pas, un message le dit', /sac est vide/.test(await message(p)) && !(await etat(p)).sacOuvert, await message(p));
 
   // Le tiroir : un appui l'ouvre
   await zoomerSur(p, 'tiroir');
@@ -159,11 +177,13 @@ async function scenarioOrdinateur(navigateur) {
   e = await etat(p);
   verifier('un appui sur la poignée la prend en main', e.examen === 'poignee');
   verifier('bouton « Mettre dans le sac »', (await p.textContent('#btn-examen')) === 'Mettre dans le sac' && (await p.isVisible('#btn-examen')));
+  verifier("l'aide dit qu'on peut l'emporter ou le tourner", /emporter/.test(await message(p)), await message(p));
   const avant = await p.screenshot();
-  await glisserSouris(p, 640, 330, 800, 400);
+  await glisserSouris(p, 180, 520, 340, 590);
   await p.waitForTimeout(400);
   const apres = await p.screenshot();
-  verifier("glisser fait tourner l'objet tenu", !avant.equals(apres));
+  e = await etat(p);
+  verifier("glisser à côté de l'objet tenu le fait tourner (il reste tenu)", !avant.equals(apres) && e.examen === 'poignee' && e.porte === null);
   await photo(p, '02-poignee-en-main');
   await p.click('#btn-examen');
   verifier('la poignée arrive dans le sac', await attendre(p, () => window.__jeu.etat().sac.includes('poignee') && !window.__jeu.etat().examen));
@@ -208,58 +228,108 @@ async function scenarioOrdinateur(navigateur) {
   e = await etat(p);
   verifier("la tige n'est plus sur l'étagère et on revient dans la pièce", e.mode === 'piece' && !e.halos.includes('tige') && e.halos.includes('peluche'), JSON.stringify(e.halos));
 
-  // Le sac en grand
+  // Le sac : une rangée de carrés à droite de l'icône, on continue de jouer derrière
   await p.click('#btn-sac');
   await p.waitForTimeout(400);
-  verifier('le sac s\'ouvre en grand avec deux objets', (await p.isVisible('#sac-panneau')) && (await p.locator('.case').count()) === 2);
-  verifier('la fiche décrit la tige', (await p.textContent('#sac-nom')) === 'Tige en laiton');
-  await p.click('.case[data-article="poignee"]');
-  verifier('un appui sur une case choisit l\'objet', (await p.textContent('#sac-nom')) === 'Poignée en bois' && (await etat(p)).selection === 'poignee');
+  let a = await centre(p, '.case[data-article="poignee"]');
+  let b = await centre(p, '.case[data-article="tige"]');
+  c = await centre(p, '#btn-sac');
+  e = await etat(p);
+  verifier('le sac ouvert : deux carrés en bas, à droite de l\'icône', e.sacOuvert && (await p.locator('.case').count()) === 2 && a.gauche > c.droite && b.gauche > a.droite && a.haut > 620 && a.l <= 72 && a.h <= 72, JSON.stringify([a, b]));
+  verifier('sac ouvert : l\'icône, le carnet et les halos restent là', (await p.isVisible('#btn-sac')) && (await p.isVisible('#btn-carnet')) && e.halos.length > 0, JSON.stringify(e.halos));
   await photo(p, '04-sac-ouvert');
+  const ici = e.position;
+  // … on tourne le regard vers un point du sol, puis on y va d'un clic
+  const sol = await tournerVers(p, [1.2, 0, 1.9]);
+  await p.mouse.click(sol.x, sol.y);
+  await repos(p);
+  e = await etat(p);
+  verifier('sac ouvert : on regarde autour de soi et on marche toujours dans la pièce', Math.hypot(e.position[0] - ici[0], e.position[1] - ici[1]) > 0.5 && e.mode === 'piece' && e.sacOuvert, JSON.stringify([ici, e.position]));
+  // Un appui sur un carré : l'objet vient devant les yeux, le sac se referme
+  await p.click('.case[data-article="poignee"]');
+  await repos(p);
+  e = await etat(p);
+  verifier('un appui sur un carré amène l\'objet devant les yeux et referme le sac', e.montre === 'poignee' && !e.sacOuvert && !(await p.isVisible('.case')));
+  verifier('son nom, sa description et « Remettre dans le sac »', /Poignée en bois/.test(await p.textContent('#lieu')) && /bois tourné/.test(await p.textContent('#examen-description')) && (await p.textContent('#btn-examen')) === 'Remettre dans le sac');
+  verifier("l'aide dit de le faire glisser là où l'on veut s'en servir", /Fais glisser/.test(await message(p)), await message(p));
+  await photo(p, '04b-objet-sorti-du-sac');
+  let vue = await p.screenshot();
+  await glisserSouris(p, 180, 520, 340, 590);
+  await p.waitForTimeout(400);
+  verifier('glisser à côté le fait tourner', !vue.equals(await p.screenshot()) && (await etat(p)).montre === 'poignee');
+  await p.click('#btn-examen');
+  await repos(p);
+  e = await etat(p);
+  verifier('« Remettre dans le sac » le range', e.montre === null && e.sac.length === 2 && !(await p.isVisible('#btn-examen')));
+  // On l'attrape et on le lâche là où il n'y a rien : il retourne dans le sac
+  await p.click('#btn-sac');
+  await p.waitForTimeout(300);
+  await p.click('.case[data-article="poignee"]');
+  await repos(p);
+  await p.mouse.move(640, 360); await p.mouse.down(); await p.mouse.move(660, 345, { steps: 3 }); await p.mouse.move(900, 200, { steps: 6 });
+  await p.waitForTimeout(300);
+  e = await etat(p);
+  verifier("glisser en partant de l'objet l'emporte : les boutons reviennent", e.porte === 'poignee' && e.montre === null && (await p.isVisible('#btn-sac')) && !(await p.isVisible('#btn-examen')));
+  await photo(p, '04c-objet-emporte');
+  await p.mouse.move(640, 80, { steps: 4 }); await p.mouse.up();
+  await p.waitForTimeout(250);
+  e = await etat(p);
+  verifier("lâché là où il n'y a rien à faire : il retourne dans le sac", e.porte === null && e.sac.includes('poignee') && /rien à faire ici/.test(await message(p)), await message(p));
+  await repos(p);
   // Assemblage : la tige glissée sur la poignée
-  let a = await centre(p, '.case[data-article="tige"]');
-  let b = await centre(p, '.case[data-article="poignee"]');
+  await p.click('#btn-sac');
+  await p.waitForTimeout(300);
+  a = await centre(p, '.case[data-article="tige"]');
+  b = await centre(p, '.case[data-article="poignee"]');
   await glisserSouris(p, a.x, a.y, b.x, b.y, 8);
   await p.waitForTimeout(300);
   e = await etat(p);
   verifier('glisser la tige sur la poignée donne la manette', e.sac.length === 1 && e.sac[0] === 'manette', JSON.stringify(e.sac));
   verifier('le message annonce l\'assemblage', /assemblé : Manette/.test(await message(p)), await message(p));
-  verifier('la manette est choisie et décrite', (await p.textContent('#sac-nom')) === 'Manette' && (await p.locator('.case').count()) === 1);
+  verifier('la manette vient devant les yeux, sac refermé', e.montre === 'manette' && !e.sacOuvert && /Manette/.test(await p.textContent('#lieu')));
   await p.waitForTimeout(700);
   await photo(p, '05-manette-assemblee');
+  await p.keyboard.press('Escape');
+  await repos(p);
+  verifier('Échap la range dans le sac', (await etat(p)).montre === null && (await etat(p)).sac.join() === 'manette');
   // Deux objets qui ne vont pas ensemble
   await p.evaluate(() => window.__jeu.donner('tige'));
-  await p.waitForTimeout(200);
+  await p.click('#btn-sac');
+  await p.waitForTimeout(300);
   a = await centre(p, '.case[data-article="tige"]');
   b = await centre(p, '.case[data-article="manette"]');
   await glisserSouris(p, a.x, a.y, b.x, b.y, 8);
   await p.waitForTimeout(200);
-  verifier('deux objets qui ne vont pas ensemble : refus', /ne vont pas ensemble/.test(await message(p)) && (await etat(p)).sac.length === 2);
-  await p.click('#sac-fermer');
-  verifier('la croix ferme le sac', !(await p.isVisible('#sac-panneau')) && (await p.isVisible('#btn-sac')));
+  e = await etat(p);
+  verifier('deux objets qui ne vont pas ensemble : refus', /ne vont pas ensemble/.test(await message(p)) && e.sac.length === 2 && e.sacOuvert);
+  await p.click('#btn-sac');
+  await p.waitForTimeout(200);
+  verifier("un autre appui sur l'icône referme le sac", !(await p.isVisible('.case')) && !(await etat(p)).sacOuvert && (await p.isVisible('#btn-sac')));
 
-  // L'interrupteur : la manette glissée hors du sac, posée, basculée
+  // L'interrupteur : un carré glissé du sac sur le décor, puis la manette portée à la main
   await zoomerSur(p, 'interrupteur');
   verifier("l'aide dit qu'il manque la manette", /manque la manette/.test(await message(p)), await message(p));
   await p.click('#btn-sac');
   await p.waitForTimeout(300);
   a = await centre(p, '.case[data-article="tige"]');
   await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(700, 300, { steps: 6 });
-  verifier('glisser un objet hors du sac referme le sac', (await etat(p)).sacOuvert === false && (await p.isVisible('#fantome')));
+  verifier("glisser un carré hors du sac : son image suit le doigt", (await p.isVisible('#fantome')) && (await etat(p)).sacOuvert);
   pos = await aLEcran(p, 'interrupteur');
   await p.mouse.move(pos.x, pos.y, { steps: 4 }); await p.mouse.up();
   await p.waitForTimeout(200);
   verifier('la tige seule ne va pas sur l\'interrupteur', /Ça ne va pas ici/.test(await message(p)) && (await etat(p)).sac.includes('tige'), await message(p));
-  await p.click('#btn-sac');
-  await p.waitForTimeout(300);
-  a = await centre(p, '.case[data-article="manette"]');
-  await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(700, 300, { steps: 6 });
+  await p.click('.case[data-article="manette"]');
+  await repos(p);
   pos = await aLEcran(p, 'interrupteur');
-  await p.mouse.move(pos.x, pos.y, { steps: 4 }); await p.mouse.up();
+  await p.mouse.move(640, 360); await p.mouse.down(); await p.mouse.move(655, 350, { steps: 3 }); await p.mouse.move(pos.x + 60, pos.y - 40, { steps: 5 });
+  await p.waitForTimeout(300);
+  verifier("la manette sortie du sac s'attrape", (await etat(p)).porte === 'manette');
+  await photo(p, '06-manette-portee');
+  await p.mouse.move(pos.x, pos.y, { steps: 3 }); await p.mouse.up();
   await p.waitForTimeout(300);
   e = await etat(p);
-  verifier('la manette glissée sur l\'interrupteur s\'y pose', !e.sac.includes('manette') && /emboîte/.test(await message(p)), await message(p));
-  await photo(p, '06-manette-posee');
+  verifier('lâchée sur l\'interrupteur, elle s\'y pose', !e.sac.includes('manette') && e.porte === null && e.propre.manette === true && /emboîte/.test(await message(p)), await message(p));
+  await photo(p, '06b-manette-posee');
   pos = await aLEcran(p, 'manette-interrupteur');
   await p.mouse.click(pos.x, pos.y);
   verifier('un appui bascule la manette : la lumière s\'allume', await attendre(p, () => window.__jeu.etat().lumiere === true && window.__jeu.etat().pieces['manette-interrupteur'] === 1));
@@ -312,9 +382,9 @@ async function scenarioTablette(navigateur) {
   await repos(p);
   verifier('un appui prend la tige', (await etat(p)).examen === 'tige');
   const avant = await p.screenshot();
-  await d.glisser(640, 380, 780, 300);
+  await d.glisser(200, 600, 340, 520);
   await p.waitForTimeout(400);
-  verifier("le doigt fait tourner l'objet tenu", !avant.equals(await p.screenshot()));
+  verifier("le doigt posé à côté fait tourner l'objet tenu", !avant.equals(await p.screenshot()) && (await etat(p)).examen === 'tige');
   await p.tap('#btn-examen');
   verifier('« Mettre dans le sac » au doigt', await attendre(p, () => window.__jeu.etat().sac.includes('tige')));
   await repos(p);
@@ -343,32 +413,39 @@ async function scenarioTablette(navigateur) {
   pos = await aLEcran(p, 'poignee');
   await p.touchscreen.tap(pos.x, pos.y);
   await repos(p);
-  await p.tap('#btn-examen');
-  await attendre(p, () => window.__jeu.etat().sac.length === 2);
+  // La poignée tenue devant les yeux : on l'attrape du doigt et on l'emporte
+  await d.glisser(640, 400, 940, 260, 10);
+  await p.waitForTimeout(300);
+  let e2 = await etat(p);
+  verifier("la poignée attrapée du doigt puis lâchée va dans le sac", e2.sac.length === 2 && e2.examen === null && e2.porte === null && /dans le sac|Ça ne va pas ici/.test(await message(p)), JSON.stringify(e2.sac) + (await message(p)));
   await repos(p);
   await p.tap('#btn-retour');
   await repos(p);
 
-  // Assemblage au doigt, puis objet gardé en main et posé d'un appui
+  // Assemblage au doigt, puis le carré de la manette glissé du sac jusqu'à l'interrupteur
   await p.tap('#btn-sac');
   await p.waitForTimeout(300);
   let a = await p.evaluate(() => { const r = document.querySelector('.case[data-article="poignee"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   let b = await p.evaluate(() => { const r = document.querySelector('.case[data-article="tige"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   await d.glisser(a.x, a.y, b.x, b.y, 8);
   await p.waitForTimeout(300);
-  verifier('assemblage au doigt : la manette', (await etat(p)).sac.join() === 'manette', (await etat(p)).sac.join());
-  await p.waitForTimeout(700);
-  await photo(p, '09-tablette-sac');
-  await p.tap('#sac-en-main');
-  await p.waitForTimeout(200);
   e = await etat(p);
-  verifier('« Prendre en main » ferme le sac et garde la manette en main', e.enMain === 'manette' && !e.sacOuvert && (await p.isVisible('#en-main')));
+  verifier('assemblage au doigt : la manette, montrée devant les yeux', e.sac.join() === 'manette' && e.montre === 'manette', e.sac.join());
+  await p.waitForTimeout(700);
+  await photo(p, '09-tablette-manette');
+  await p.tap('#btn-examen');
+  await repos(p);
+  verifier('« Remettre dans le sac » au doigt', (await etat(p)).montre === null);
   await zoomerSur(p, 'interrupteur');
+  await p.tap('#btn-sac');
+  await p.waitForTimeout(300);
+  await photo(p, '09b-tablette-sac-ouvert');
+  a = await p.evaluate(() => { const r = document.querySelector('.case[data-article="manette"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   pos = await aLEcran(p, 'interrupteur');
-  await p.touchscreen.tap(pos.x, pos.y);
+  await d.glisser(a.x, a.y, pos.x, pos.y, 10);
   await p.waitForTimeout(300);
   e = await etat(p);
-  verifier("objet en main : un appui sur l'interrupteur pose la manette", e.sac.length === 0 && e.enMain === null && !(await p.isVisible('#en-main')));
+  verifier("le carré de la manette glissé du doigt sur l'interrupteur la pose (le sac vide se referme)", e.sac.length === 0 && e.propre.manette === true && !e.sacOuvert && !(await p.isVisible('.case')), await message(p));
   pos = await aLEcran(p, 'manette-interrupteur');
   await d.glisser(pos.x, pos.y - 30, pos.x, pos.y + 50, 6);
   verifier('la manette se bascule en glissant le doigt', await attendre(p, () => window.__jeu.etat().lumiere === true));
@@ -387,9 +464,14 @@ async function scenarioPetitsEcrans(navigateur) {
   await t.p.evaluate(() => { window.__jeu.donner('poignee'); window.__jeu.donner('tige'); });
   await t.p.tap('#btn-sac');
   await t.p.waitForTimeout(500);
-  const dans = await t.p.evaluate(() => ['sac-fermer', 'sac-en-main', 'sac-grille'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight && r.left >= 0 && r.right <= window.innerWidth; }));
-  verifier('téléphone : le sac ouvert tient dans l\'écran', dans.every(Boolean), JSON.stringify(dans));
+  const cases = await t.p.evaluate(() => [...document.querySelectorAll('.case')].map((c) => { const r = c.getBoundingClientRect(); return { haut: r.top, bas: r.bottom, gauche: r.left, droite: r.right, l: r.width }; }));
+  verifier('téléphone : le sac ouvert est une rangée de carrés en bas de l\'écran', cases.length === 2 && cases.every((c) => c.bas <= 390 && c.haut > 300 && c.gauche >= 0 && c.droite <= 844 && c.l >= 44), JSON.stringify(cases));
   await photo(t.p, '11-telephone-sac');
+  await t.p.tap('.case[data-article="tige"]');
+  await repos(t.p);
+  const dans = await t.p.evaluate(() => ['btn-examen', 'examen-description', 'btn-retour'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return r.width > 0 && r.top >= 0 && r.bottom <= window.innerHeight && r.left >= 0 && r.right <= window.innerWidth; }));
+  verifier('téléphone : l\'objet sorti du sac, sa description et son bouton tiennent dans l\'écran', (await etat(t.p)).montre === 'tige' && dans.every(Boolean), JSON.stringify(dans));
+  await photo(t.p, '11b-telephone-objet');
   verifier('téléphone : aucune erreur JavaScript', t.erreurs.length === 0, JSON.stringify(t.erreurs));
   await t.contexte.close();
 
@@ -398,8 +480,8 @@ async function scenarioPetitsEcrans(navigateur) {
   await v.p.evaluate(() => { window.__jeu.donner('manette'); });
   await v.p.tap('#btn-sac');
   await v.p.waitForTimeout(500);
-  const haut = await v.p.evaluate(() => document.getElementById('sac-panneau').getBoundingClientRect().top / window.innerHeight);
-  verifier('tablette à la verticale : le panneau du sac est en bas', haut > 0.45, String(haut));
+  const cv = await v.p.evaluate(() => { const r = document.querySelector('.case').getBoundingClientRect(); return { haut: r.top / window.innerHeight, droite: r.right, gauche: r.left }; });
+  verifier('tablette à la verticale : le carré du sac est en bas, à côté de l\'icône', cv.haut > 0.9 && cv.gauche > 60 && cv.droite < 800, JSON.stringify(cv));
   await photo(v.p, '12-tablette-verticale-sac');
   await v.contexte.close();
 }

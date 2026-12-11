@@ -133,7 +133,8 @@ body {
   opacity: 1;
 }
 
-#hud.avec-actions #message {
+#hud.avec-actions #message,
+#hud.sac-ouvert #message {
   bottom: max(100px, calc(env(safe-area-inset-bottom) + 86px));
 }
 
@@ -165,6 +166,11 @@ body {
   display: block;
 }
 
+#btn-sac.ouvert {
+  border-color: var(--laiton);
+  background: #33291a;
+}
+
 #btn-sac.recu {
   animation: recu 0.55s ease-out;
 }
@@ -189,47 +195,6 @@ body {
   border-radius: 13px;
 }
 
-#en-main {
-  position: absolute;
-  left: calc(max(12px, env(safe-area-inset-left)) + 80px);
-  bottom: max(12px, env(safe-area-inset-bottom));
-  height: 68px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 4px 4px 6px;
-  pointer-events: auto;
-  background: var(--carte);
-  border: 2px solid var(--laiton);
-  border-radius: 18px;
-  touch-action: none;
-  cursor: grab;
-}
-
-#en-main img {
-  width: 56px;
-  height: 56px;
-  pointer-events: none;
-}
-
-#en-main-nom {
-  max-width: 130px;
-  font-size: 15px;
-  line-height: 1.2;
-  color: var(--texte-doux);
-}
-
-#en-main-ranger {
-  width: 44px;
-  height: 56px;
-  font-size: 26px;
-  line-height: 1;
-  color: var(--texte);
-  background: none;
-  border: none;
-  cursor: pointer;
-}
-
 #examen-actions {
   position: absolute;
   left: 50%;
@@ -247,34 +212,18 @@ body {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
 }
 
+/* Sac ouvert : une rangée de carrés à droite de l'icône. On continue de jouer derrière. */
 #sac {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 5;
-}
-
-/* Pendant qu'on glisse un objet hors du sac, le panneau s'efface pour montrer la pièce. */
-#sac.hors #sac-panneau {
-  opacity: 0;
-  pointer-events: none;
-}
-
-#sac-panneau {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 42%;
-  min-width: 270px;
-  display: flex;
-  flex-direction: column;
-  padding: max(14px, env(safe-area-inset-top)) 16px max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-  pointer-events: auto;
-  background: rgba(20, 16, 11, 0.95);
-  border-right: 1px solid var(--bord);
-  transition: opacity 0.15s;
-  overflow: auto;
+  left: calc(max(12px, env(safe-area-inset-left)) + 78px);
+  right: calc(max(12px, env(safe-area-inset-right)) + 80px);
+  bottom: max(12px, env(safe-area-inset-bottom));
+  pointer-events: none;
+}
+
+/* Un objet tenu devant les yeux : les carrés s'effacent le temps de le regarder. */
+#hud.avec-actions #sac {
+  display: none;
 }
 
 .sac-titre {
@@ -291,7 +240,6 @@ body {
   color: var(--laiton);
 }
 
-#sac-fermer,
 #carnet-fermer {
   width: 56px;
   height: 56px;
@@ -304,28 +252,30 @@ body {
   cursor: pointer;
 }
 
-#sac-vide {
-  margin: 18px 0;
-  font-size: 18px;
-  color: var(--texte-doux);
-}
-
 #sac-grille {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
-  gap: 10px;
-  margin-top: 12px;
-  touch-action: none;
+  display: flex;
+  flex-wrap: wrap-reverse;
+  gap: 8px;
 }
 
 .case {
-  aspect-ratio: 1;
-  padding: 4px;
-  background: #241d13;
-  border: 2px solid var(--bord);
+  flex: none;
+  width: 68px;
+  height: 68px;
+  padding: 3px;
+  pointer-events: auto;
+  background: rgba(36, 29, 19, 0.94);
+  border: 2px solid var(--laiton-sombre);
   border-radius: 14px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
   cursor: grab;
   touch-action: none;
+  animation: case-arrive 0.16s ease-out;
+}
+
+@keyframes case-arrive {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: none; }
 }
 
 .case img {
@@ -335,8 +285,7 @@ body {
   pointer-events: none;
 }
 
-.case.choisie {
-  border-color: var(--laiton);
+.case:active {
   background: #33291a;
 }
 
@@ -349,29 +298,22 @@ body {
   opacity: 0.35;
 }
 
-#sac-fiche {
-  margin-top: 14px;
-}
-
-#sac-fiche h3 {
-  margin: 0 0 4px;
-  font-size: 21px;
-  font-weight: normal;
-  color: var(--laiton);
-}
-
-#sac-fiche p {
-  margin: 0 0 4px;
-  font-size: 16.5px;
-  line-height: 1.35;
-}
-
-.sac-aide {
-  margin: auto 0 0;
-  padding-top: 12px;
-  font-size: 14.5px;
-  line-height: 1.35;
-  color: var(--texte-doux);
+/* Ce qu'on sait de l'objet sorti du sac, sous son nom. */
+#examen-description {
+  position: absolute;
+  top: calc(max(20px, env(safe-area-inset-top)) + 42px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(72vw, 520px);
+  margin: 0;
+  padding: 6px 14px;
+  font-size: 16px;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--texte);
+  background: rgba(14, 12, 9, 0.55);
+  border-radius: 12px;
 }
 
 #fantome {
@@ -382,18 +324,6 @@ body {
   margin: -48px 0 0 -48px;
   pointer-events: none;
   filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.6));
-}
-
-/* Écran tenu à la verticale (tablette) : le panneau du sac passe en bas. */
-@media (orientation: portrait) {
-  #sac-panneau {
-    top: auto;
-    width: 100%;
-    height: 46%;
-    border-right: none;
-    border-top: 1px solid var(--bord);
-    padding-top: 12px;
-  }
 }
 
 /* ---------- Chronomètre, carnet ---------- */
@@ -863,20 +793,26 @@ body.scene-de-fin #fondu {
 
 /* Téléphone à l'horizontale : peu de hauteur */
 @media (max-height: 430px) {
-  #btn-sac,
-  #en-main {
-    height: 58px;
-  }
   #btn-sac {
     width: 58px;
+    height: 58px;
     padding: 10px;
   }
-  #en-main {
-    left: calc(max(12px, env(safe-area-inset-left)) + 68px);
+  #sac {
+    left: calc(max(12px, env(safe-area-inset-left)) + 66px);
+    right: calc(max(12px, env(safe-area-inset-right)) + 70px);
   }
-  #en-main img {
-    width: 46px;
-    height: 46px;
+  #sac-grille {
+    gap: 6px;
+  }
+  .case {
+    width: 58px;
+    height: 58px;
+  }
+  #examen-description {
+    top: calc(max(20px, env(safe-area-inset-top)) + 38px);
+    font-size: 14.5px;
+    padding: 4px 12px;
   }
   #btn-retour {
     min-height: 52px;
@@ -885,29 +821,10 @@ body.scene-de-fin #fondu {
   .sac-titre h2 {
     font-size: 22px;
   }
-  #sac-fermer,
   #carnet-fermer {
     width: 46px;
     height: 46px;
     font-size: 28px;
-  }
-  #sac-grille {
-    grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
-    gap: 8px;
-    margin-top: 6px;
-  }
-  #sac-fiche {
-    margin-top: 8px;
-  }
-  #sac-fiche h3 {
-    font-size: 18px;
-  }
-  #sac-fiche p {
-    font-size: 15px;
-  }
-  .sac-aide {
-    font-size: 13px;
-    padding-top: 6px;
   }
   #examen-actions .bouton-principal {
     min-height: 50px;

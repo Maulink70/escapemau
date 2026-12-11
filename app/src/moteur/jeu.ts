@@ -48,16 +48,16 @@ export interface ResultatNiveau {
 /** Ce que l'interface affiche du sac. */
 export interface EtatSac {
   articles: Array<{ id: string; nom: string; description: string; vignette: string }>;
-  selection: string | null;
-  enMain: string | null;
   ouvert: boolean;
 }
 
-/** Objet du décor tenu devant les yeux. */
+/** Objet tenu devant les yeux (pris dans le décor, ou sorti du sac). */
 export interface EtatExamen {
   nom: string;
-  /** « ranger » : il ira dans le sac ; « reposer » : il retourne à sa place. */
-  action: 'ranger' | 'reposer';
+  /** Présente pour un objet sorti du sac. */
+  description?: string;
+  /** « ranger » : il ira dans le sac ; « reposer » : il retourne à sa place ; « remettre » : il retourne dans le sac. */
+  action: 'ranger' | 'reposer' | 'remettre';
 }
 
 export interface EcouteursJeu {
@@ -66,6 +66,8 @@ export interface EcouteursJeu {
   mode(mode: Mode, objet: ObjetInteractif | null): void;
   sac(etat: EtatSac): void;
   examen(etat: EtatExamen | null): void;
+  /** Vrai si ce point de l'écran est sur l'icône du sac ou sur ses carrés. */
+  surLeSac?(x: number, y: number): boolean;
   /** Le carnet a changé ; `nouvelle` = l'entrée qui vient d'être notée. */
   carnet(entrees: EntreeCarnet[], nouvelle: EntreeCarnet | null): void;
   /** Quelque chose a changé dans la partie : c'est le moment d'enregistrer. */
@@ -167,8 +169,10 @@ export class Jeu {
   private dernierDezoom = 0;
 
   private sac: string[] = [];
-  private selection: string | null = null;
-  private enMain: string | null = null;
+  /** Objet du sac montré devant les yeux. */
+  private montre: string | null = null;
+  /** Objet qu'on emporte sous le doigt vers le décor (x, y : où se trouve le doigt). */
+  private porte: { article: string; x: number; y: number; nouveau: boolean } | null = null;
   private sacOuvert = false;
   private vignettes = new Map<string, string>();
   private astucesVues = new Map<string, number>();
@@ -302,8 +306,8 @@ export class Jeu {
     this.tenu = null;
     this.manip = null;
     this.sac = [];
-    this.selection = null;
-    this.enMain = null;
+    this.montre = null;
+    this.porte = null;
     this.sacOuvert = false;
     this.transition = null;
     this.objetZoome = null;
@@ -412,7 +416,6 @@ export class Jeu {
     this.composer.setSize(l, h);
     this.camera.aspect = l / h;
     this.examen.redimensionner(l / h);
-    this.placerExamen();
     this.camera.fov = this.fovVoulu();
     this.fovLisse = this.camera.fov;
     this.camera.updateProjectionMatrix();
@@ -508,8 +511,7 @@ export class Jeu {
   /** Se rendre à un lieu marqué, et regarder ce qu'il y a à y voir. */
   allerA(idLieu: string, puisZoomer: ObjetInteractif | null = null): boolean {
     const lieu = this.trouverLieu(idLieu);
-    if (this.transition || this.tenu) return false;
-    if (this.sacOuvert) this.fermerSac();
+    if (this.transition || this.occupeParUnObjet()) return false;
     if (lieu.id === this.lieu?.id && this.mode === 'piece') {
       if (puisZoomer) this.zoomerSur(puisZoomer);
       return true;
@@ -519,8 +521,7 @@ export class Jeu {
 
   /** Marcher jusqu'à un point du sol (ramené là où l'on peut se tenir), en gardant le regard ou en le tournant vers `regard`. */
   allerAuPoint(x: number, z: number, regard: THREE.Vector3 | null = null): boolean {
-    if (this.transition || this.tenu) return false;
-    if (this.sacOuvert) this.fermerSac();
+    if (this.transition || this.occupeParUnObjet()) return false;
     const point = contraindre([x, z], this.niveau.sol, this.niveau.obstacles, RAYON_JOUEUR);
     return this.marcherVers(point, regard, null, null);
   }
@@ -580,8 +581,7 @@ export class Jeu {
 
   /** Vue rapprochée d'un objet (double appui). */
   zoomerSur(objet: ObjetInteractif): boolean {
-    if (this.transition || this.tenu || !objet.actif) return false;
-    if (this.sacOuvert) this.fermerSac();
+    if (this.transition || this.occupeParUnObjet() || !objet.actif) return false;
     if (this.mode !== 'piece' || !this.aPortee(objet)) {
       return this.allerA(objet.lieu, objet);
     }
@@ -606,7 +606,7 @@ export class Jeu {
 
   /** Quitter la vue rapprochée. */
   retour(): void {
-    if (this.transition || this.tenu || this.mode !== 'zoom' || !this.objetZoome) return;
+    if (this.transition || this.occupeParUnObjet() || this.mode !== 'zoom' || !this.objetZoome) return;
     const objet = this.objetZoome;
     const r = this.regardVers(this.position, objet.vue.cible);
     const p1 = new THREE.Vector3();
@@ -623,11 +623,17 @@ export class Jeu {
     });
   }
 
-  /** Bouton Retour (ou Échap) : ferme d'abord ce qui est ouvert par-dessus. */
+  /** Vrai tant qu'un objet est tenu devant les yeux ou emporté sous le doigt. */
+  private occupeParUnObjet(): boolean {
+    return this.tenu !== null || this.montre !== null || this.porte !== null;
+  }
+
+  /** Bouton Retour (ou Échap) : range d'abord l'objet tenu, puis quitte la vue rapprochée, puis referme le sac. */
   revenir(): void {
-    if (this.tenu) this.terminerExamen();
-    else if (this.sacOuvert) this.fermerSac();
-    else this.retour();
+    if (this.porte) this.deposer(null);
+    else if (this.tenu || this.montre) this.terminerExamen();
+    else if (this.mode === 'zoom') this.retour();
+    else this.fermerSac();
   }
 
   allumer(allume: boolean, immediat = false): void {
@@ -756,7 +762,6 @@ export class Jeu {
       }
     }
     this.sac = etat.sac.filter((id) => this.niveau.articles.some((a) => a.id === id));
-    this.selection = this.sac[this.sac.length - 1] ?? null;
     this.carnet = etat.carnet.filter((id) => this.niveau.carnet.some((e) => e.id === id));
     this.niveau.restaurer(etat.propre);
     this.allumer(etat.lumiere, true);
@@ -807,8 +812,13 @@ export class Jeu {
   private finir(): void {
     if (this.mode === 'fin') return;
     const s = this.niveau.sortie;
-    if (this.sacOuvert) this.fermerSac();
-    this.enMain = null;
+    if (this.montre || this.porte) {
+      this.montre = null;
+      this.porte = null;
+      this.examen.vider();
+      this.ecouteurs.examen(null);
+    }
+    this.sacOuvert = false;
     this.manip = null;
     this.transition = null;
     this.zoomEnAttente = null;
@@ -864,7 +874,17 @@ export class Jeu {
 
   private debutGlisser(x: number, y: number): void {
     this.manip = null;
-    if (this.transition || this.tenu || this.sacOuvert || this.mode !== 'zoom') return;
+    if (this.transition || this.porte) return;
+    if (this.tenu || this.montre) {
+      // Le geste part de l'objet tenu : on l'emporte. Parti d'à côté, il le fera tourner.
+      const article = this.tenu ? this.tenu.article : this.montre;
+      const marge = 44 / Math.max(1, window.innerHeight);
+      const nx = (x / window.innerWidth) * 2 - 1;
+      const ny = -(y / window.innerHeight) * 2 + 1;
+      if (article && !this.examen.occupe && this.examen.surObjet(nx, ny, marge)) this.emporter(article, x, y);
+      return;
+    }
+    if (this.mode !== 'zoom') return;
     const piece = this.viserPiece(x, y, true);
     if (!piece) return;
     if (piece.type === 'glissiere') {
@@ -889,8 +909,14 @@ export class Jeu {
   }
 
   private glisser(dx: number, dy: number, x: number, y: number): void {
+    if (this.porte) {
+      this.porte.x = x;
+      this.porte.y = y;
+      this.examen.porter((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
+      return;
+    }
     if (this.transition) return;
-    if (this.tenu || this.sacOuvert) {
+    if (this.tenu || this.montre) {
       this.examen.tourner(dx, dy);
       return;
     }
@@ -932,6 +958,10 @@ export class Jeu {
   }
 
   private finGlisser(): void {
+    if (this.porte) {
+      this.deposer([this.porte.x, this.porte.y]);
+      return;
+    }
     const m = this.manip;
     this.manip = null;
     if (!m) return;
@@ -954,8 +984,8 @@ export class Jeu {
   }
 
   private zoomer(facteur: number): void {
-    if (this.transition) return;
-    if (this.tenu || this.sacOuvert) {
+    if (this.transition || this.porte) return;
+    if (this.tenu || this.montre) {
       this.examen.zoomer(facteur);
       return;
     }
@@ -1072,12 +1102,8 @@ export class Jeu {
   }
 
   private appui(x: number, y: number): void {
-    if (this.transition || this.tenu || this.sacOuvert) return;
+    if (this.transition || this.occupeParUnObjet()) return;
     if (this.mode === 'zoom') {
-      if (this.enMain) {
-        this.utiliserA(this.enMain, x, y);
-        return;
-      }
       const piece = this.viserPiece(x, y);
       if (piece) {
         this.agir(piece);
@@ -1093,8 +1119,6 @@ export class Jeu {
       this.dernierObjetTouche = { objet: vise.objet, t: performance.now() };
       if (!this.aPortee(vise.objet)) {
         this.allerA(vise.objet.lieu);
-      } else if (this.enMain) {
-        this.utiliserA(this.enMain, x, y);
       } else if (this.astucesRestantes > 0) {
         this.astucesRestantes--;
         this.ecouteurs.message('Double appui pour regarder de plus près.');
@@ -1108,7 +1132,7 @@ export class Jeu {
   }
 
   private doubleAppui(x: number, y: number): void {
-    if (this.tenu || this.sacOuvert) return;
+    if (this.occupeParUnObjet()) return;
     // Le premier appui a peut-être déjà lancé le déplacement vers l'objet.
     const recent = this.dernierObjetTouche && performance.now() - this.dernierObjetTouche.t < 700 ? this.dernierObjetTouche.objet : null;
     if (this.mode === 'deplacement' && recent && !this.objetZoome) {
@@ -1199,7 +1223,7 @@ export class Jeu {
 
   /** Phrase d'aide de l'objet regardé de près (chaque phrase est montrée deux fois au plus). */
   private montrerAstuce(): void {
-    if (this.mode !== 'zoom' || !this.objetZoome || this.tenu) return;
+    if (this.mode !== 'zoom' || !this.objetZoome || this.occupeParUnObjet()) return;
     const texte = this.objetZoome.astuce?.();
     if (!texte) return;
     const vues = this.astucesVues.get(texte) ?? 0;
@@ -1210,37 +1234,49 @@ export class Jeu {
 
   // ---------- Objet tenu devant les yeux ----------
 
+  /** Une phrase d'aide sur un geste, montrée deux fois au plus. */
+  private conseiller(cle: string, texte: string): void {
+    const vues = this.astucesVues.get(cle) ?? 0;
+    if (vues >= 2) return;
+    this.astucesVues.set(cle, vues + 1);
+    this.ecouteurs.message(texte);
+  }
+
   private prendre(piece: Ramassable): void {
-    if (this.transition || this.tenu || this.examen.occupe) return;
+    if (this.transition || this.occupeParUnObjet() || this.examen.occupe) return;
     this.tenu = piece;
     this.manip = null;
-    this.examen.placer(0, 0);
     this.examen.prendre(piece.objet, this.camera);
     this.declic('leger');
     this.majHalo();
     this.ecouteurs.examen({ nom: piece.nom, action: piece.article ? 'ranger' : 'reposer' });
-    const vues = this.astucesVues.get('tourner') ?? 0;
-    if (vues < 2) {
-      this.astucesVues.set('tourner', vues + 1);
-      this.ecouteurs.message('Glisse le doigt pour le faire tourner.');
-    }
+    if (piece.article) this.conseiller('emporter', "Fais glisser l'objet pour l'emporter, ou glisse à côté pour le tourner.");
+    else this.conseiller('tourner', 'Glisse le doigt pour le faire tourner.');
     piece.surPrise?.(this.moteur);
   }
 
-  /** Fin de l'examen : l'objet part dans le sac, ou retourne à sa place. */
+  /** Fin de l'examen : l'objet part dans le sac (ou y retourne), ou retrouve sa place dans le décor. */
   terminerExamen(): void {
+    if (this.montre) {
+      this.montre = null;
+      // Il file vers l'icône du sac, en bas à gauche.
+      if (this.examen.occupe) this.examen.vider();
+      else this.examen.escamoter(-0.86, -0.82, () => undefined);
+      this.ecouteurs.examen(null);
+      this.majHalo();
+      return;
+    }
     const piece = this.tenu;
     if (!piece || this.examen.occupe) return;
     if (piece.article) {
       const article = piece.article;
-      // Il file vers l'icône du sac, en bas à gauche.
       this.examen.escamoter(-0.86, -0.82, () => {
         this.tenu = null;
         this.marquerPris(piece);
         this.ajouterAuSac(article);
         this.ecouteurs.examen(null);
         this.ecouteurs.message(`${this.article(article).nom} : dans le sac.`);
-        if (this.mode === 'zoom' && this.objetZoome && !this.objetZoome.actif) this.retour();
+        this.sortirSiVide();
         this.majHalo();
       });
     } else {
@@ -1250,6 +1286,57 @@ export class Jeu {
         this.majHalo();
       });
     }
+  }
+
+  /** Vue rapprochée d'un objet qu'on vient d'emporter : il n'y a plus rien à y faire, on ressort. */
+  private sortirSiVide(): void {
+    if (this.mode === 'zoom' && this.objetZoome && !this.objetZoome.actif) this.retour();
+  }
+
+  /** On attrape l'objet tenu devant les yeux : il suit le doigt jusqu'à l'endroit où l'on veut s'en servir. */
+  private emporter(article: string, x: number, y: number): void {
+    const piece = this.tenu;
+    if (piece) {
+      // Pris dans le décor : il appartient désormais au joueur, même s'il ne sert pas tout de suite.
+      this.tenu = null;
+      this.marquerPris(piece);
+      this.examen.adopter();
+      this.ajouterAuSac(article);
+    }
+    this.montre = null;
+    this.porte = { article, x, y, nouveau: piece !== null };
+    this.examen.porter((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
+    this.ecouteurs.examen(null);
+    this.majHalo();
+  }
+
+  /** On lâche l'objet emporté à cet endroit de l'écran (`null` : on renonce). S'il ne sert pas là, il va dans le sac. */
+  private deposer(point: [number, number] | null): void {
+    const porte = this.porte;
+    if (!porte) return;
+    this.porte = null;
+    const nom = this.article(porte.article).nom;
+    let utilise = false;
+    if (point && !this.transition && !this.ecouteurs.surLeSac?.(point[0], point[1])) {
+      const cible = this.viser(point[0], point[1]).objet;
+      if (!cible) {
+        if (!porte.nouveau) this.ecouteurs.message("Il n'y a rien à faire ici avec ça.");
+      } else if (!this.aPortee(cible)) {
+        this.ecouteurs.message("Approche-toi d'abord.");
+        porte.nouveau = false;
+      } else {
+        utilise = this.utiliserSur(porte.article, cible.id);
+        porte.nouveau = false;
+      }
+    }
+    if (utilise) {
+      this.examen.vider();
+    } else {
+      if (porte.nouveau) this.ecouteurs.message(`${nom} : dans le sac.`);
+      this.examen.escamoter(-0.86, -0.82, () => this.majHalo());
+    }
+    this.sortirSiVide();
+    this.majHalo();
   }
 
   // ---------- Le sac ----------
@@ -1270,20 +1357,18 @@ export class Jeu {
   }
 
   private notifierSac(): void {
+    if (this.sac.length === 0) this.sacOuvert = false;
     this.ecouteurs.sac({
       articles: this.sac.map((id) => {
         const a = this.article(id);
         return { id, nom: a.nom, description: a.description, vignette: this.vignette(id) };
       }),
-      selection: this.selection,
-      enMain: this.enMain,
       ouvert: this.sacOuvert,
     });
   }
 
   private ajouterAuSac(id: string): void {
     if (!this.sac.includes(id)) this.sac.push(id);
-    this.selection = id;
     this.notifierSac();
     this.signaler();
   }
@@ -1292,57 +1377,46 @@ export class Jeu {
   donner(id: string): void {
     this.article(id);
     this.ajouterAuSac(id);
-    if (this.sacOuvert) this.montrerSelection();
   }
 
-  /** L'objet montré se place à côté du panneau du sac (à droite, ou au-dessus sur un écran vertical). */
-  private placerExamen(): void {
-    if (!this.sacOuvert) this.examen.placer(0, 0);
-    else if (window.innerWidth >= window.innerHeight) this.examen.placer(0.42, 0.04);
-    else this.examen.placer(0, 0.46);
-  }
-
-  private montrerSelection(avecEclat = false): void {
-    if (this.selection && this.sac.includes(this.selection)) this.examen.montrer(this.article(this.selection).creer(), avecEclat);
-    else this.examen.vider(true);
-  }
-
+  /** Le sac s'ouvre : une rangée de carrés en bas de l'écran, on continue de jouer derrière. */
   ouvrirSac(): void {
-    if (this.transition || this.tenu || this.sacOuvert || this.mode === 'fin') return;
+    if (this.occupeParUnObjet() || this.sacOuvert || this.mode === 'fin') return;
+    if (this.sac.length === 0) {
+      this.ecouteurs.message('Ton sac est vide.');
+      return;
+    }
     this.sacOuvert = true;
-    this.manip = null;
-    if (!this.selection || !this.sac.includes(this.selection)) this.selection = this.sac[this.sac.length - 1] ?? null;
-    this.placerExamen();
-    this.montrerSelection();
-    this.majHalo();
     this.notifierSac();
   }
 
   fermerSac(): void {
     if (!this.sacOuvert) return;
     this.sacOuvert = false;
-    this.examen.vider();
-    this.placerExamen();
+    this.notifierSac();
+  }
+
+  /**
+   * Appui sur un carré du sac : le sac se referme et l'objet vient devant les yeux.
+   * On peut le tourner, ou l'attraper pour l'emporter là où l'on veut s'en servir.
+   */
+  montrerArticle(id: string, avecEclat = false): boolean {
+    if (this.tenu || this.porte || this.mode === 'fin' || !this.sac.includes(id)) return false;
+    const a = this.article(id);
+    this.montre = id;
+    this.manip = null;
+    this.sacOuvert = false;
+    this.examen.montrer(a.creer(), avecEclat);
     this.majHalo();
     this.notifierSac();
+    this.ecouteurs.examen({ nom: a.nom, description: a.description, action: 'remettre' });
+    if (!avecEclat) this.conseiller('porter', "Fais glisser l'objet là où tu veux t'en servir.");
+    return true;
   }
 
-  selectionner(id: string): void {
-    if (!this.sac.includes(id)) return;
-    this.selection = id;
-    if (this.sacOuvert) this.montrerSelection();
-    this.notifierSac();
-  }
-
-  /** Garde un objet en main (ou plus aucun) : un appui sur le décor s'en servira. */
-  prendreEnMain(id: string | null): void {
-    this.enMain = id && this.sac.includes(id) ? id : null;
-    this.notifierSac();
-  }
-
-  /** Glisser un objet du sac sur un autre : s'ils vont ensemble, ils n'en font plus qu'un. */
+  /** Glisser un objet du sac sur un autre : s'ils vont ensemble, ils n'en font plus qu'un, qu'on voit aussitôt devant soi. */
   assembler(a: string, b: string): boolean {
-    if (a === b || !this.sac.includes(a) || !this.sac.includes(b)) return false;
+    if (this.occupeParUnObjet() || a === b || !this.sac.includes(a) || !this.sac.includes(b)) return false;
     const recette = this.niveau.assemblages.find((r) => (r.a === a && r.b === b) || (r.a === b && r.b === a));
     if (!recette) {
       this.ecouteurs.message('Ces deux objets ne vont pas ensemble.');
@@ -1351,19 +1425,17 @@ export class Jeu {
     const place = Math.min(this.sac.indexOf(a), this.sac.indexOf(b));
     this.sac = this.sac.filter((id) => id !== a && id !== b);
     this.sac.splice(place, 0, recette.resultat);
-    if (this.enMain === a || this.enMain === b) this.enMain = null;
-    this.selection = recette.resultat;
     this.declic('fort');
-    if (this.sacOuvert) this.montrerSelection(true);
-    this.notifierSac();
-    this.ecouteurs.message(`Tu as assemblé : ${this.article(recette.resultat).nom}.`);
+    this.montrerArticle(recette.resultat, true);
+    this.astucesVues.set('porter', (this.astucesVues.get('porter') ?? 0) + 1);
+    this.ecouteurs.message(`Tu as assemblé : ${this.article(recette.resultat).nom}. Fais glisser l'objet là où tu veux t'en servir.`);
     this.signaler();
     return true;
   }
 
-  /** Se servir d'un objet du sac sur ce qui se trouve à cet endroit de l'écran. */
+  /** Se servir d'un objet du sac sur ce qui se trouve à cet endroit de l'écran (carré du sac glissé sur le décor). */
   utiliserA(idArticle: string, x: number, y: number): boolean {
-    if (this.transition || this.tenu || !this.sac.includes(idArticle)) return false;
+    if (this.transition || this.occupeParUnObjet() || !this.sac.includes(idArticle)) return false;
     const cible = this.viser(x, y).objet;
     if (!cible) {
       this.ecouteurs.message("Il n'y a rien à faire ici avec ça.");
@@ -1388,8 +1460,6 @@ export class Jeu {
       return false;
     }
     this.sac = this.sac.filter((id) => id !== idArticle);
-    if (this.enMain === idArticle) this.enMain = null;
-    if (this.selection === idArticle) this.selection = this.sac[this.sac.length - 1] ?? null;
     this.declic('fort');
     usage.effet(this.moteur);
     this.notifierSac();
@@ -1401,13 +1471,13 @@ export class Jeu {
   // ---------- Halo et marques au sol ----------
 
   private objetsAvecHalo(): ObjetInteractif[] {
-    if (this.mode !== 'piece' || this.tenu || this.sacOuvert) return [];
+    if (this.mode !== 'piece' || this.tenu || this.montre) return [];
     return this.niveau.objets.filter((o) => o.actif && this.aPortee(o));
   }
 
   /** En vue rapprochée, ce qu'on peut prendre est entouré d'un halo. */
   private piecesAvecHalo(): Ramassable[] {
-    if (this.mode !== 'zoom' || !this.objetZoome || this.tenu || this.sacOuvert) return [];
+    if (this.mode !== 'zoom' || !this.objetZoome || this.tenu || this.montre) return [];
     const id = this.objetZoome.id;
     return this.niveau.pieces.filter((p): p is Ramassable => p.type === 'ramassable' && p.proprietaire === id && this.estDisponible(p));
   }
@@ -1480,8 +1550,8 @@ export class Jeu {
       examen: this.tenu ? this.tenu.id : null,
       examenOccupe: this.examen.occupe,
       sac: [...this.sac],
-      selection: this.selection,
-      enMain: this.enMain,
+      montre: this.montre,
+      porte: this.porte ? this.porte.article : null,
       sacOuvert: this.sacOuvert,
       pieces: Object.fromEntries(this.niveau.pieces.map((p) => [p.id, this.valeurPiece(p)])),
       carnet: [...this.carnet],

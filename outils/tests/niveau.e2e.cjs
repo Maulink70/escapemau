@@ -93,13 +93,31 @@ async function ramasser(p, idPiece, article = idPiece) {
   return ok;
 }
 
-/** Sort un objet du sac et le garde en main. */
-async function prendreEnMain(p, article) {
-  await p.click('#btn-sac');
+/** Ouvre le sac (la rangée de carrés) s'il ne l'est pas déjà. */
+async function ouvrirSac(p) {
+  if (!(await etat(p)).sacOuvert) await p.click('#btn-sac');
   await p.waitForTimeout(300);
+}
+
+/**
+ * Sort un objet du sac d'un appui sur son carré (il vient devant les yeux),
+ * l'attrape et le lâche à cet endroit de l'écran.
+ */
+async function porter(p, article, x, y) {
+  await ouvrirSac(p);
   await p.click(`.case[data-article="${article}"]`);
-  await p.click('#sac-en-main');
+  await attendre(p, (a) => { const e = window.__jeu.etat(); return e.montre === a && !e.examenOccupe; }, article);
   await p.waitForTimeout(250);
+  const v = p.viewportSize();
+  await p.mouse.move(v.width / 2, v.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(v.width / 2 + 20, v.height / 2 - 14, { steps: 3 });
+  const porte = (await etat(p)).porte === article;
+  await p.mouse.move(x, y, { steps: 6 });
+  await p.waitForTimeout(150);
+  await p.mouse.up();
+  await p.waitForTimeout(400);
+  return porte;
 }
 
 /** Point du cadran du coffret, sur l'anneau voulu (1 = extérieur), à gauche du centre. */
@@ -175,12 +193,13 @@ async function scenarioNiveau(navigateur) {
   await p.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await p.mouse.down();
   await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 }); await p.mouse.up();
   await p.waitForTimeout(300);
-  await p.click('#sac-fermer');
+  verifier("la manette assemblée vient devant les yeux, sac refermé", (await etat(p)).montre === 'manette' && !(await etat(p)).sacOuvert, JSON.stringify(await etat(p).then((x) => [x.montre, x.sacOuvert, x.sac])));
+  await repos(p);
+  await p.click('#btn-examen');
+  await repos(p);
   await zoomerSur(p, 'interrupteur');
-  await prendreEnMain(p, 'manette');
   pos = await aLEcran(p, 'interrupteur');
-  await p.mouse.click(pos.x, pos.y);
-  await p.waitForTimeout(400);
+  verifier("la manette sortie du sac s'attrape et se porte jusqu'à l'interrupteur", await porter(p, 'manette', pos.x, pos.y));
   pos = await aLEcran(p, 'manette-interrupteur');
   await p.mouse.click(pos.x, pos.y);
   verifier('la manette posée et basculée allume le spot', await attendre(p, () => window.__jeu.etat().lumiere === true));
@@ -260,22 +279,17 @@ async function scenarioNiveau(navigateur) {
 
   // Les engrenages : refusés de face, posés à l'arrière
   await coffretVuDe(p, 0, 1.1);
-  await prendreEnMain(p, 'petit-engrenage');
   pos = await aLEcran(p, pointAnneau(1));
-  await p.mouse.click(pos.x, pos.y - 90);
-  await p.waitForTimeout(400);
+  await porter(p, 'petit-engrenage', pos.x, pos.y - 90);
   e = await etat(p);
-  verifier('de face, rien ne reçoit un engrenage : « fais-en le tour »', /Fais-en le tour/.test(await message(p)) && e.propre.petit === false && (e.sac.includes('petit-engrenage') || e.enMain === 'petit-engrenage'), (await message(p)) + JSON.stringify(e.sac));
+  verifier('de face, rien ne reçoit un engrenage : « fais-en le tour », et il retourne dans le sac', /Fais-en le tour/.test(await message(p)) && e.propre.petit === false && e.sac.includes('petit-engrenage') && e.porte === null, (await message(p)) + JSON.stringify(e.sac));
+  await repos(p);
   await coffretVuDe(p, 0, -1.2);
-  e = await etat(p);
-  if (e.enMain !== 'petit-engrenage') await prendreEnMain(p, 'petit-engrenage');
   pos = await aLEcran(p, 'coffret');
-  await p.mouse.click(pos.x, pos.y);
-  await p.waitForTimeout(400);
+  await porter(p, 'petit-engrenage', pos.x, pos.y);
   verifier('à l\'arrière, le petit engrenage se pose sur son axe', (await etat(p)).propre.petit === true && !(await etat(p)).sac.includes('petit-engrenage'), await message(p));
-  // le grand : glissé hors du sac jusqu'au coffret
-  await p.click('#btn-sac');
-  await p.waitForTimeout(300);
+  // le grand : son carré glissé du sac jusqu'au coffret
+  await ouvrirSac(p);
   a = await p.locator('.case[data-article="grand-engrenage"]').boundingBox();
   await p.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await p.mouse.down(); await p.mouse.move(700, 300, { steps: 6 });
   pos = await aLEcran(p, 'coffret');
@@ -305,10 +319,9 @@ async function scenarioNiveau(navigateur) {
   // La porte du fond
   await sortir(p);
   await zoomerSur(p, 'serrure');
-  await prendreEnMain(p, 'cle');
   pos = await aLEcran(p, 'serrure');
-  await p.mouse.click(pos.x, pos.y);
-  await p.waitForTimeout(500);
+  await porter(p, 'cle', pos.x, pos.y);
+  await p.waitForTimeout(200);
   verifier('la clé entre dans la serrure', (await etat(p)).propre.cle === true && (await etat(p)).sac.length === 0, await message(p));
   await photo(p, '07-serrure');
   pos = await aLEcran(p, 'cle-serrure');

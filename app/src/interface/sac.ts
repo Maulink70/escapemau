@@ -1,6 +1,7 @@
-// Le sac à l'écran : la petite icône en bas à gauche, le panneau qui s'ouvre en
-// grand, l'objet gardé en main, et le geste « glisser un objet » (sur un autre
-// objet du sac pour les assembler, ou hors du sac pour s'en servir sur le décor).
+// Le sac à l'écran : la petite icône en bas à gauche et, quand on l'ouvre, une
+// rangée de carrés à sa droite (un par objet). Un appui sur un carré amène
+// l'objet devant les yeux ; on peut aussi faire glisser un carré sur un autre
+// (pour assembler les deux objets) ou sur le décor (pour s'en servir).
 import type { EtatSac, Jeu } from '../moteur/jeu';
 
 const SEUIL = 9; // pixels avant de considérer qu'on fait glisser l'objet
@@ -17,48 +18,27 @@ interface Glisse {
   departX: number;
   departY: number;
   enCours: boolean;
-  /** Vrai si le geste part de l'objet gardé en main (le sac est fermé). */
-  depuisLaMain: boolean;
-  /** Vrai dès que le doigt est sorti du panneau du sac. */
-  sorti: boolean;
 }
 
 export class SacUI {
   private bouton = el<HTMLButtonElement>('btn-sac');
   private nombre = el<HTMLSpanElement>('sac-nombre');
-  private calque = el<HTMLDivElement>('sac');
-  private panneau = el<HTMLDivElement>('sac-panneau');
+  private barre = el<HTMLDivElement>('sac');
   private grille = el<HTMLDivElement>('sac-grille');
-  private vide = el<HTMLParagraphElement>('sac-vide');
-  private fiche = el<HTMLDivElement>('sac-fiche');
-  private aide = document.querySelector<HTMLParagraphElement>('.sac-aide')!;
-  private enMain = el<HTMLDivElement>('en-main');
   private fantome = el<HTMLImageElement>('fantome');
-  private etat: EtatSac = { articles: [], selection: null, enMain: null, ouvert: false };
+  private etat: EtatSac = { articles: [], ouvert: false };
   private glisse: Glisse | null = null;
   private jeu!: Jeu;
 
   brancher(jeu: Jeu): void {
     this.jeu = jeu;
-    this.bouton.addEventListener('click', () => jeu.ouvrirSac());
-    el('sac-fermer').addEventListener('click', () => jeu.fermerSac());
-    el('sac-en-main').addEventListener('click', () => {
-      if (!this.etat.selection) return;
-      jeu.prendreEnMain(this.etat.selection);
-      jeu.fermerSac();
+    this.bouton.addEventListener('click', () => {
+      if (this.etat.ouvert) jeu.fermerSac();
+      else jeu.ouvrirSac();
     });
-    el('en-main-ranger').addEventListener('click', (e) => {
-      e.stopPropagation();
-      jeu.prendreEnMain(null);
-    });
-
     this.grille.addEventListener('pointerdown', (e) => {
       const caseVisee = (e.target as HTMLElement).closest<HTMLElement>('.case');
-      if (caseVisee?.dataset.article) this.commencer(e, caseVisee.dataset.article, false);
-    });
-    this.enMain.addEventListener('pointerdown', (e) => {
-      if ((e.target as HTMLElement).closest('#en-main-ranger')) return;
-      if (this.etat.enMain) this.commencer(e, this.etat.enMain, true);
+      if (caseVisee?.dataset.article) this.commencer(e, caseVisee.dataset.article);
     });
     window.addEventListener('pointermove', (e) => this.bouger(e));
     window.addEventListener('pointerup', (e) => this.lacher(e));
@@ -76,29 +56,18 @@ export class SacUI {
       void this.bouton.offsetWidth; // relance l'animation
       this.bouton.classList.add('recu');
     }
-
-    // Pendant qu'on glisse un objet hors du sac, le panneau reste là (effacé) jusqu'au lâcher.
-    this.calque.hidden = !etat.ouvert && !this.glisse?.sorti;
-    this.calque.classList.toggle('hors', !etat.ouvert);
-
-    this.vide.hidden = etat.articles.length > 0;
-    this.aide.hidden = etat.articles.length === 0;
+    this.barre.hidden = !etat.ouvert;
+    this.bouton.classList.toggle('ouvert', etat.ouvert);
+    this.bouton.setAttribute('aria-label', etat.ouvert ? 'Fermer le sac' : 'Ouvrir le sac');
+    if (this.glisse && !etat.ouvert) this.abandonnerGlisse();
     if (!this.glisse) this.dessinerGrille();
     else this.marquer();
+  }
 
-    const choisi = etat.articles.find((a) => a.id === etat.selection);
-    this.fiche.hidden = !choisi;
-    if (choisi) {
-      el('sac-nom').textContent = choisi.nom;
-      el('sac-description').textContent = choisi.description;
-    }
-
-    const tenu = etat.articles.find((a) => a.id === etat.enMain);
-    this.enMain.hidden = !tenu;
-    if (tenu) {
-      el<HTMLImageElement>('en-main-image').src = tenu.vignette;
-      el('en-main-nom').textContent = tenu.nom;
-    }
+  /** Vrai si ce point de l'écran est sur l'icône du sac ou sur l'un de ses carrés. */
+  contient(x: number, y: number): boolean {
+    const dessous = document.elementFromPoint(x, y);
+    return dessous?.closest('#btn-sac, .case') != null;
   }
 
   private dessinerGrille(): void {
@@ -107,6 +76,7 @@ export class SacUI {
       const b = document.createElement('button');
       b.className = 'case';
       b.dataset.article = a.id;
+      b.title = a.nom;
       b.setAttribute('aria-label', a.nom);
       const image = document.createElement('img');
       image.src = a.vignette;
@@ -121,36 +91,22 @@ export class SacUI {
   private marquer(survolee: string | null = null): void {
     for (const c of this.grille.querySelectorAll<HTMLElement>('.case')) {
       const id = c.dataset.article;
-      c.classList.toggle('choisie', id === this.etat.selection);
       c.classList.toggle('glissee', this.glisse?.enCours === true && id === this.glisse.article);
       c.classList.toggle('survolee', survolee !== null && id === survolee);
     }
   }
 
-  // ---------- Glisser un objet ----------
+  // ---------- Glisser un carré ----------
 
-  private commencer(e: PointerEvent, article: string, depuisLaMain: boolean): void {
+  private commencer(e: PointerEvent, article: string): void {
     if (this.glisse) return;
-    this.glisse = {
-      article,
-      pointeur: e.pointerId,
-      departX: e.clientX,
-      departY: e.clientY,
-      enCours: false,
-      depuisLaMain,
-      sorti: depuisLaMain,
-    };
+    this.glisse = { article, pointeur: e.pointerId, departX: e.clientX, departY: e.clientY, enCours: false };
     e.preventDefault();
   }
 
   private caseSous(x: number, y: number): string | null {
     const dessous = document.elementFromPoint(x, y);
     return dessous?.closest<HTMLElement>('.case')?.dataset.article ?? null;
-  }
-
-  private dansLePanneau(x: number, y: number): boolean {
-    const r = this.panneau.getBoundingClientRect();
-    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
   }
 
   private bouger(e: PointerEvent): void {
@@ -165,12 +121,7 @@ export class SacUI {
     }
     this.fantome.style.left = `${e.clientX}px`;
     this.fantome.style.top = `${e.clientY}px`;
-    if (!g.sorti && !this.dansLePanneau(e.clientX, e.clientY)) {
-      // Le doigt quitte le sac avec l'objet : le sac se referme pour laisser voir la pièce.
-      g.sorti = true;
-      this.jeu.fermerSac();
-    }
-    const cible = g.sorti ? null : this.caseSous(e.clientX, e.clientY);
+    const cible = this.caseSous(e.clientX, e.clientY);
     this.marquer(cible && cible !== g.article ? cible : null);
   }
 
@@ -180,30 +131,23 @@ export class SacUI {
     this.glisse = null;
     this.fantome.hidden = true;
     if (!g.enCours) {
-      // Simple appui : on choisit l'objet (ou on rouvre le sac depuis l'objet en main).
-      if (g.depuisLaMain) {
-        this.jeu.selectionner(g.article);
-        this.jeu.ouvrirSac();
-      } else {
-        this.jeu.selectionner(g.article);
-      }
-      return;
-    }
-    if (g.sorti) {
-      this.jeu.utiliserA(g.article, e.clientX, e.clientY);
-      this.afficher(this.etat);
+      // Simple appui : l'objet vient devant les yeux (et le sac se referme).
+      this.jeu.montrerArticle(g.article);
       return;
     }
     const cible = this.caseSous(e.clientX, e.clientY);
     if (cible && cible !== g.article) this.jeu.assembler(g.article, cible);
+    else if (!this.contient(e.clientX, e.clientY)) this.jeu.utiliserA(g.article, e.clientX, e.clientY);
     this.dessinerGrille();
   }
 
   private abandonner(e: PointerEvent): void {
-    const g = this.glisse;
-    if (!g || e.pointerId !== g.pointeur) return;
+    if (this.glisse && e.pointerId === this.glisse.pointeur) this.abandonnerGlisse();
+  }
+
+  private abandonnerGlisse(): void {
     this.glisse = null;
     this.fantome.hidden = true;
-    this.afficher(this.etat);
+    this.dessinerGrille();
   }
 }

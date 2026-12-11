@@ -21,7 +21,7 @@
       <button id="btn-menu" class="bouton-hud" aria-label="Menu">☰</button>
       <div id="message" role="status" aria-live="polite"></div>
 
-      <!-- Le sac : petite icône en bas à gauche, qui s'ouvre en grand -->
+      <!-- Le sac : petite icône en bas à gauche ; ouverte, une rangée de carrés à sa droite -->
       <button id="btn-sac" aria-label="Ouvrir le sac">
         <svg viewBox="0 0 48 48" aria-hidden="true">
           <path d="M17 15v-3a7 7 0 0 1 14 0v3" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
@@ -30,11 +30,8 @@
         </svg>
         <span id="sac-nombre" hidden></span>
       </button>
-      <!-- Objet gardé en main : on le glisse (ou on appuie) sur le décor pour s'en servir -->
-      <div id="en-main" hidden>
-        <img id="en-main-image" alt="" draggable="false" />
-        <span id="en-main-nom"></span>
-        <button id="en-main-ranger" aria-label="Remettre dans le sac">×</button>
+      <div id="sac" hidden>
+        <div id="sac-grille"></div>
       </div>
       <!-- Le carnet : ce qu'on a vu d'important s'y note tout seul -->
       <button id="btn-carnet" aria-label="Ouvrir le carnet">
@@ -46,28 +43,13 @@
         <span id="carnet-nouveau" hidden>!</span>
       </button>
       <div id="carnet-bulle" role="status" aria-live="polite"></div>
-      <!-- Objet du décor tenu devant les yeux -->
+      <!-- Objet tenu devant les yeux (pris dans le décor ou sorti du sac) -->
+      <p id="examen-description" hidden></p>
       <div id="examen-actions" hidden>
         <button id="btn-examen" class="bouton-principal"></button>
       </div>
     </div>
 
-    <div id="sac" hidden>
-      <div id="sac-panneau">
-        <div class="sac-titre">
-          <h2>Sac</h2>
-          <button id="sac-fermer" aria-label="Fermer le sac">×</button>
-        </div>
-        <p id="sac-vide">Ton sac est vide pour l'instant.</p>
-        <div id="sac-grille"></div>
-        <div id="sac-fiche">
-          <h3 id="sac-nom"></h3>
-          <p id="sac-description"></p>
-          <button id="sac-en-main" class="bouton-principal">Prendre en main</button>
-        </div>
-        <p class="sac-aide">Glisse un objet sur un autre pour les assembler, ou hors du sac pour t'en servir.</p>
-      </div>
-    </div>
     <img id="fantome" alt="" hidden draggable="false" />
 
     <div id="carnet" class="ecran" hidden>

@@ -8,8 +8,8 @@ import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 const RAD = Math.PI / 180;
 const FOV = 40;
 const DISTANCE = 0.6;
-const RAYON_SEUL = 0.13; // taille apparente quand l'objet est seul à l'écran
-const RAYON_SAC = 0.1; // un peu plus petit à côté du panneau du sac
+const RAYON = 0.13; // taille apparente de l'objet tenu devant les yeux
+const REDUCTION_PORTE = 0.42; // plus petit quand on l'emporte sous le doigt
 const VOILE = 0.62;
 const INCLINAISON = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.35, -0.55, 0.08));
 
@@ -85,8 +85,9 @@ export class Examen {
   private anim: Animation | null = null;
   private zoom = 1;
   private voileCible = 0;
-  /** Où l'objet se place à l'écran (-1 à 1) : décalé quand le panneau du sac est ouvert. */
-  private decalage = new THREE.Vector2(0, 0);
+  /** Présent quand on emporte l'objet : l'endroit de l'écran (-1 à 1) où se trouve le doigt. */
+  private porte: THREE.Vector2 | null = null;
+  private rayon = new THREE.Raycaster();
 
   constructor() {
     eclairer(this.scene, 1);
@@ -123,21 +124,65 @@ export class Examen {
     return this.anim !== null;
   }
 
-  placer(x: number, y: number): void {
-    this.decalage.set(x, y);
+  /** Vrai pendant qu'on emporte l'objet sous le doigt. */
+  get emporte(): boolean {
+    return this.porte !== null;
   }
 
   private positionCible(): THREE.Vector3 {
+    if (!this.porte) return new THREE.Vector3(0, 0, -DISTANCE);
     const demi = Math.tan((FOV * RAD) / 2) * DISTANCE;
-    return new THREE.Vector3(this.decalage.x * demi * this.camera.aspect, this.decalage.y * demi, -DISTANCE);
+    return new THREE.Vector3(this.porte.x * demi * this.camera.aspect, this.porte.y * demi, -DISTANCE);
   }
 
   private echelleCible(): number {
     if (!this.tenue) return 1;
-    const seul = this.decalage.lengthSq() < 0.0001;
     // Écran étroit (tablette à la verticale) : l'objet ne doit pas dépasser.
     const place = Math.min(1, this.camera.aspect * 0.95);
-    return (((seul ? RAYON_SEUL : RAYON_SAC) * place) / this.tenue.rayon) * this.zoom;
+    const base = (RAYON * place) / this.tenue.rayon;
+    return this.porte ? base * REDUCTION_PORTE : base * this.zoom;
+  }
+
+  /**
+   * Vrai si ce point de l'écran (-1 à 1) touche l'objet tenu, à `marge` près
+   * (en hauteurs d'écran) : c'est qu'on veut l'attraper.
+   */
+  surObjet(x: number, y: number, marge: number): boolean {
+    if (!this.tenue) return false;
+    this.scene.updateMatrixWorld();
+    const mx = marge / Math.max(0.1, this.camera.aspect);
+    // Le milieu de l'objet compte toujours, même s'il est creux (le trou d'une roue, l'anneau d'une clé).
+    const demi = Math.tan((FOV * RAD) / 2) * DISTANCE;
+    const coeur = (0.35 * this.tenue.rayon * this.pivot.scale.x) / demi;
+    const ex = (x - this.pivot.position.x / (demi * this.camera.aspect)) * this.camera.aspect;
+    const ey = y - this.pivot.position.y / demi;
+    if (Math.hypot(ex, ey) < coeur) return true;
+    const points: Array<[number, number]> = [
+      [0, 0],
+      [mx, 0],
+      [-mx, 0],
+      [0, marge],
+      [0, -marge],
+    ];
+    for (const [dx, dy] of points) {
+      this.rayon.setFromCamera(new THREE.Vector2(x + dx, y + dy), this.camera);
+      if (this.rayon.intersectObject(this.pivot, true).length > 0) return true;
+    }
+    return false;
+  }
+
+  /** L'objet tenu ne retournera plus à sa place dans le décor : il appartient désormais au joueur. */
+  adopter(): void {
+    if (this.tenue) this.tenue.origine = null;
+  }
+
+  /** On emporte l'objet : il rapetisse, le voile s'efface, et il suit le doigt (x, y de -1 à 1). */
+  porter(x: number, y: number): void {
+    if (!this.tenue) return;
+    if (!this.porte) this.porte = new THREE.Vector2();
+    this.porte.set(x, y);
+    this.anim = null;
+    this.voileCible = 0;
   }
 
   /** Prend un objet du décor : il monte de sa place jusque devant les yeux. */
@@ -258,6 +303,7 @@ export class Examen {
         this.pivot.remove(tenue.objet);
         liberer(tenue.objet);
         this.tenue = null;
+        this.porte = null;
         fin();
       },
     };
@@ -271,6 +317,7 @@ export class Examen {
     }
     this.tenue = null;
     this.anim = null;
+    this.porte = null;
     this.voileCible = garderVoile ? VOILE : 0;
   }
 
@@ -279,7 +326,7 @@ export class Examen {
   }
 
   tourner(dx: number, dy: number): void {
-    if (!this.tenue || this.anim) return;
+    if (!this.tenue || this.anim || this.porte) return;
     const k = 0.0085;
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), dx * k);
     q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), dy * k));
@@ -306,8 +353,8 @@ export class Examen {
         a.fin?.();
       }
     } else if (this.tenue) {
-      // Suit le pincement et les changements de taille d'écran.
-      const k = 1 - Math.exp(-dt * 12);
+      // Suit le pincement, les changements de taille d'écran et, quand on l'emporte, le doigt.
+      const k = 1 - Math.exp(-dt * (this.porte ? 30 : 12));
       this.pivot.position.lerp(this.positionCible(), k);
       const e = this.pivot.scale.x + (this.echelleCible() - this.pivot.scale.x) * k;
       this.pivot.scale.setScalar(e);
