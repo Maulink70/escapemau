@@ -1,16 +1,24 @@
 // Test de bout en bout du socle (livraison 1) : gestes à la souris et au doigt,
-// déplacement, pénombre, zoom, halo, menu de test, téléphone tenu à la verticale.
+// déplacement, recul en dézoomant, pénombre, zoom, menu de test, téléphone tenu à la verticale.
 // Usage : npm run build && npm test   (lance lui-même le jeu compilé sur le port 4173)
-//         node outils/tests/socle.e2e.cjs http://localhost:4173   (jeu déjà lancé)
+//         node outils/tests/socle.e2e.cjs http://localhost:4173 [dossier de captures]   (jeu déjà lancé)
 const { chromium } = require('playwright');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
+const fs = require('node:fs');
 
 const racine = path.resolve(__dirname, '..', '..');
 let url = process.argv[2];
+const captures = process.argv[3];
 let serveur = null;
 let echecs = 0;
 let total = 0;
+
+async function photo(p, nom) {
+  if (!captures) return;
+  fs.mkdirSync(captures, { recursive: true });
+  await p.screenshot({ path: path.join(captures, nom + '.png') });
+}
 
 function verifier(nom, condition, detail = '') {
   total++;
@@ -57,7 +65,20 @@ async function doubleAppui(p, x, y) {
   await cdp.detach();
 }
 
-/** Fait glisser le regard jusqu'à ce que l'objet ou la marque soit bien à l'écran. */
+/** Deux doigts autour de (cx, cy) dont l'écart passe de e0 à e1 pixels. */
+async function pincer(p, cx, cy, e0, e1, pas = 12) {
+  const cdp = await p.context().newCDPSession(p);
+  const pts = (e) => [{ x: cx - e / 2, y: cy, id: 0 }, { x: cx + e / 2, y: cy, id: 1 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pts(e0) });
+  for (let i = 1; i <= pas; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pts(e0 + ((e1 - e0) * i) / pas) });
+    await p.waitForTimeout(25);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
+/** Fait glisser le regard jusqu'à ce que l'objet ou le point soit bien à l'écran. */
 async function tournerVers(p, id) {
   const { width: l, height: h } = p.viewportSize();
   for (let i = 0; i < 16; i++) {
@@ -209,6 +230,31 @@ async function scenarioOrdinateur(navigateur) {
   await repos(p);
   verifier('Échap quitte la vue rapprochée', (await etat(p)).mode === 'piece');
 
+  // Prendre du recul : molette vers l'arrière alors que la vue est déjà au plus large
+  await p.evaluate(() => window.__jeu.allerA('C')); await repos(p);
+  e = await etat(p);
+  const depart = e.position, cap = e.lacet;
+  await p.mouse.move(640, 360);
+  for (let i = 0; i < 6; i++) { await p.mouse.wheel(0, 120); await p.waitForTimeout(200); }
+  await p.waitForTimeout(900);
+  e = await etat(p);
+  // Le recul se fait dos au regard : on mesure le chemin fait le long de cette direction, et l'écart sur le côté
+  const dx = e.position[0] - depart[0], dz = e.position[1] - depart[1];
+  const enArriere = dx * Math.sin(cap) + dz * Math.cos(cap), deCote = Math.abs(dx * Math.cos(cap) - dz * Math.sin(cap));
+  verifier("devant l'étagère, dézoomer fait reculer, dos au regard, sans tourner la tête", enArriere > 0.8 && deCote < 0.05 && Math.abs(e.lacet - cap) < 0.01 && e.mode === 'piece' && e.zoomPiece === 1, JSON.stringify([depart, e.position, cap, e.zoomPiece]));
+  verifier('la caméra suit le joueur, et on n\'est plus « à » l\'étagère', loin([e.camera[0], e.camera[2]], e.position) < 0.05 && e.lieu === null, JSON.stringify([e.camera, e.position, e.lieu]));
+  await photo(p, 'recul-etagere');
+  for (let i = 0; i < 30; i++) { await p.mouse.wheel(0, 120); await p.waitForTimeout(120); }
+  await p.waitForTimeout(900);
+  e = await etat(p);
+  verifier("on recule jusqu'au mur ou au meuble d'en face, sans les traverser", e.position[1] > depart[1] + 1.5 && e.position[1] <= 2.11 && e.position[0] >= -2.61 && e.position[0] <= 2.61, JSON.stringify(e.position));
+  const auMur = e.position;
+  await p.mouse.wheel(0, -300);
+  await p.waitForTimeout(500);
+  e = await etat(p);
+  verifier("la molette vers l'avant grossit l'image, sans avancer", e.zoomPiece > 1.2 && loin(e.position, auMur) < 0.01, JSON.stringify([e.zoomPiece, e.position]));
+  await p.evaluate(() => window.__jeu.recommencer());
+
   // Lumière par le menu de test, puis la table
   await p.keyboard.press('Escape');
   verifier('Échap dans la pièce ouvre la pause', await p.isVisible('#pause'));
@@ -253,6 +299,15 @@ async function scenarioTelephone(navigateur) {
   await repos(p);
   e = await etat(p);
   verifier("un appui sur le sol mène à l'endroit touché", loin(e.position, [1.0, 0.6]) < 0.15 && e.lieu === null, JSON.stringify(e.position));
+  // Resserrer deux doigts dans la pièce : on recule
+  await p.evaluate(() => window.__jeu.allerA('C')); await repos(p);
+  e = await etat(p);
+  const departT = e.position;
+  await pincer(p, 422, 195, 300, 90);
+  await p.waitForTimeout(900);
+  e = await etat(p);
+  verifier("resserrer deux doigts devant l'étagère fait reculer", e.position[1] > departT[1] + 0.8 && e.mode === 'piece', JSON.stringify([departT, e.position]));
+  await photo(p, 'telephone-recul-etagere');
   await p.evaluate(() => window.__jeu.allerA('D')); await repos(p);
   pos = await tournerVers(p, 'interrupteur');
   await doubleAppui(p, pos.x, pos.y);

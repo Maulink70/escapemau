@@ -137,6 +137,13 @@ const PORTEE = 1.4;
 /** Distance à laquelle on se place devant un mur ou un élément du décor qu'on a touché. */
 const RECUL_DECOR = 0.95;
 const ZOOM_PIECE_MAX = 2.4;
+/**
+ * Dans la pièce, resserrer les doigts (ou molette vers l'arrière) alors que la vue est déjà
+ * au plus large fait reculer : tant de mètres chaque fois que le geste divise la vue par e.
+ */
+const RECUL_PAR_DEZOOM = 2;
+/** Le joueur ne prend pas plus d'avance que ça sur la caméra qui le rattrape en douceur. */
+const RECUL_EN_ATTENTE = 0.9;
 /** Écarter les doigts au-delà de la vue la plus large fait sortir de la vue rapprochée. */
 const SORTIE_PAR_DEZOOM = 1.12;
 
@@ -227,6 +234,9 @@ export class Jeu {
   private lacetLisse = 0;
   private tangageLisse = 0;
   private zoomPiece = 1;
+  /** Là où est la caméra dans la pièce : elle rattrape en douceur `position` quand on recule. */
+  private positionLisse: Point | null = null;
+  private reculCumule = 0;
   private fovLisse = FOV_PIECE;
   private readonly tmpCentre = new THREE.Vector3();
 
@@ -394,6 +404,7 @@ export class Jeu {
     if (this.tenu) {
       // Un objet est tenu devant les yeux : la caméra ne bouge pas.
     } else if (this.transition) {
+      this.positionLisse = null;
       const tr = this.transition;
       tr.t = Math.min(1, tr.t + dt / tr.duree);
       const a = adoucir(tr.t);
@@ -405,6 +416,7 @@ export class Jeu {
         tr.fin();
       }
     } else if (this.mode === 'zoom' && this.objetZoome) {
+      this.positionLisse = null;
       this.azimutLisse += (this.azimut - this.azimutLisse) * k;
       this.hauteurLisse += (this.hauteur - this.hauteurLisse) * k;
       this.distanceLisse += (this.distance - this.distanceLisse) * k;
@@ -412,7 +424,16 @@ export class Jeu {
     } else {
       this.lacetLisse += (this.lacet - this.lacetLisse) * k;
       this.tangageLisse += (this.tangage - this.tangageLisse) * k;
-      this.posePiece(this.position, this.lacetLisse, this.tangageLisse, this.camera.position, this.camera.quaternion);
+      // La caméra suit le joueur ; elle ne glisse que sur un petit écart (un pas en arrière).
+      let pl = this.positionLisse;
+      if (!pl || Math.hypot(this.position[0] - pl[0], this.position[1] - pl[1]) > RECUL_EN_ATTENTE + 0.3) {
+        pl = this.positionLisse = [this.position[0], this.position[1]];
+      } else {
+        const kp = 1 - Math.exp(-dt * 9);
+        pl[0] += (this.position[0] - pl[0]) * kp;
+        pl[1] += (this.position[1] - pl[1]) * kp;
+      }
+      this.posePiece(pl, this.lacetLisse, this.tangageLisse, this.camera.position, this.camera.quaternion);
     }
 
     const fovVoulu = this.fovVoulu();
@@ -529,6 +550,7 @@ export class Jeu {
     const r = this.regardVers(lieu.position, cible);
     this.lieu = lieu;
     this.position = [lieu.position[0], lieu.position[1]];
+    this.positionLisse = null;
     this.lacet = this.lacetLisse = r.lacet;
     this.tangage = this.tangageLisse = r.tangage;
     this.posePiece(this.position, r.lacet, r.tangage, this.camera.position, this.camera.quaternion);
@@ -742,6 +764,7 @@ export class Jeu {
       this.indices = partie.indices;
       this.paliers = { ...(partie.paliers ?? {}) };
       this.position = contraindre(partie.position, this.niveau.sol, this.niveau.obstacles, RAYON_JOUEUR);
+      this.positionLisse = null;
       this.lieu = this.niveau.lieux.find((l) => Math.hypot(l.position[0] - this.position[0], l.position[1] - this.position[1]) < 0.06) ?? null;
       this.lacet = this.lacetLisse = partie.lacet;
       this.tangage = this.tangageLisse = limiter(partie.tangage, TANGAGE_MIN, TANGAGE_MAX);
@@ -901,6 +924,7 @@ export class Jeu {
     const suite = this.niveau.suite;
     if (this.mode !== 'fin' || !this.fini || !suite || this.transition) return false;
     this.position = [suite.position[0], suite.position[1]];
+    this.positionLisse = null;
     const r = this.regardVers(this.position, suite.regard);
     this.lacet = this.lacetLisse = r.lacet;
     this.tangage = this.tangageLisse = r.tangage;
@@ -1122,6 +1146,27 @@ export class Jeu {
     }
   }
 
+  /** Quelques pas en arrière, dos au regard, sans traverser ni mur ni meuble. */
+  private reculer(distance: number): void {
+    const camera = this.positionLisse ?? this.position;
+    const avance = Math.hypot(this.position[0] - camera[0], this.position[1] - camera[1]);
+    const d = Math.min(distance, RECUL_EN_ATTENTE - avance);
+    if (d < 0.005) return;
+    const voulu: Point = [this.position[0] + Math.sin(this.lacet) * d, this.position[1] + Math.cos(this.lacet) * d];
+    const p = contraindre(voulu, this.niveau.sol, this.niveau.obstacles, RAYON_JOUEUR);
+    const fait = Math.hypot(p[0] - this.position[0], p[1] - this.position[1]);
+    if (fait < 0.01) return;
+    this.position = p;
+    // Loin de son point de vue, on n'est plus « au » lieu : ses objets redeviennent à portée par la distance seule.
+    if (this.lieu && Math.hypot(p[0] - this.lieu.position[0], p[1] - this.lieu.position[1]) > 0.6) this.lieu = null;
+    this.reculCumule += fait;
+    if (this.reculCumule > 0.5) {
+      this.reculCumule = 0;
+      this.sons.jouer('pas');
+    }
+    this.signaler();
+  }
+
   private zoomer(facteur: number): void {
     if (this.transition || this.porte) return;
     if (this.tenu || this.montre) {
@@ -1129,7 +1174,10 @@ export class Jeu {
       return;
     }
     if (this.mode === 'piece') {
-      this.zoomPiece = limiter(this.zoomPiece * facteur, 1, ZOOM_PIECE_MAX);
+      const avant = this.zoomPiece;
+      this.zoomPiece = limiter(avant * facteur, 1, ZOOM_PIECE_MAX);
+      // La vue est déjà au plus large et on dézoome encore : on recule pour voir plus large.
+      if (facteur < 1 && avant <= 1.0001) this.reculer(-Math.log(facteur) * RECUL_PAR_DEZOOM);
     } else if (this.mode === 'zoom' && this.objetZoome) {
       const v = this.objetZoome.vue;
       const voulue = this.distance / facteur;
