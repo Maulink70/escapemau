@@ -49,6 +49,8 @@ Dans la pénombre, seuls B, C et D sont accessibles ; vers la table ou la vitrin
 
 Poignée en bois, tige en laiton → manette (assemblage) ; petit engrenage ; grand engrenage ; clé.
 
+La tasse et la peluche ne vont pas dans le sac (choix de Mauro du 11/12/2026) : on les prend en main pour les regarder sous tous les angles, puis elles sont reposées à leur place.
+
 ## Le coffret
 
 - Forme retenue par Mauro : **coffre allongé** (plus large que haut), comme ses images de référence 1 et 3 (`references/`).

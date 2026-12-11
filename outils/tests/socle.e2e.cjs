@@ -112,7 +112,7 @@ async function scenarioOrdinateur(navigateur) {
   await p.mouse.click(pos.x, pos.y); await p.waitForTimeout(90); await p.mouse.click(pos.x, pos.y);
   await p.waitForFunction(() => window.__jeu.etat().mode === 'zoom', null, { timeout: 30000 });
   e = await etat(p);
-  verifier('double clic : vue rapprochée de la tasse', e.objetZoome === 'tasse' && e.halos.length === 0);
+  verifier('double clic : vue rapprochée de la tasse, halo sur ce qu\'on peut prendre', e.objetZoome === 'tasse' && e.halos.join() === 'tasse-en-main', JSON.stringify(e.halos));
   verifier('le bouton Retour apparaît', await p.isVisible('#btn-retour'));
 
   // Tourner autour de l'objet, se rapprocher à la molette

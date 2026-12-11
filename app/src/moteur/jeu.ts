@@ -1,5 +1,6 @@
 // Moteur du jeu : rendu, caméra (regard à 360°, déplacement de lieu en lieu,
-// vue rapprochée qui tourne autour d'un objet), halo des objets interactifs.
+// vue rapprochée qui tourne autour d'un objet), halo des objets interactifs,
+// pièces qu'on manipule (tiroir, manette, anneau), objets tenus devant les yeux, sac.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -7,15 +8,39 @@ import { OutlinePass } from 'three/examples/jsm/postprocessing/OutlinePass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { brancherEntrees } from './entrees';
-import type { Lieu, Niveau, ObjetInteractif } from '../niveaux/types';
+import { Examen, PasseExamen, bornes, liberer } from './examen';
+import type { Article, Bascule, Glissiere, Lieu, Moteur, Niveau, ObjetInteractif, Piece, Ramassable, Rotatif } from '../niveaux/types';
 
 export type Mode = 'piece' | 'deplacement' | 'zoom';
+
+/** Ce que l'interface affiche du sac. */
+export interface EtatSac {
+  articles: Array<{ id: string; nom: string; description: string; vignette: string }>;
+  selection: string | null;
+  enMain: string | null;
+  ouvert: boolean;
+}
+
+/** Objet du décor tenu devant les yeux. */
+export interface EtatExamen {
+  nom: string;
+  /** « ranger » : il ira dans le sac ; « reposer » : il retourne à sa place. */
+  action: 'ranger' | 'reposer';
+}
 
 export interface EcouteursJeu {
   message(texte: string): void;
   lieu(nom: string): void;
   mode(mode: Mode, objet: ObjetInteractif | null): void;
+  sac(etat: EtatSac): void;
+  examen(etat: EtatExamen | null): void;
 }
+
+/** Geste en cours sur une pièce (le doigt l'a attrapée et la fait bouger). */
+type Manipulation =
+  | { type: 'glissiere'; piece: Glissiere; vx: number; vy: number; l2: number }
+  | { type: 'bascule'; piece: Bascule; cumul: number; fait: boolean }
+  | { type: 'rotatif'; piece: Rotatif; cx: number; cy: number; dernier: number; sens: number };
 
 interface Transition {
   t: number;
@@ -34,6 +59,8 @@ const FOV_HORIZONTAL_MIN = 78;
 const TANGAGE_MIN = -1.25;
 const TANGAGE_MAX = 1.05;
 const ZOOM_PIECE_MAX = 2.4;
+/** Écarter les doigts au-delà de la vue la plus large fait sortir de la vue rapprochée. */
+const SORTIE_PAR_DEZOOM = 1.12;
 
 function adoucir(t: number): number {
   return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
@@ -58,11 +85,28 @@ export class Jeu {
   private composer: EffectComposer;
   private halo: OutlinePass;
   private rayon = new THREE.Raycaster();
-  private niveau: Niveau;
+  private fabrique: () => Niveau;
+  private niveau!: Niveau;
+  private pieces = new Map<string, Piece>();
   private ecouteurs: EcouteursJeu;
+  private examen = new Examen();
+  private moteur: Moteur;
+
+  /** Objet du décor tenu devant les yeux. */
+  private tenu: Ramassable | null = null;
+  private manip: Manipulation | null = null;
+  private depassement = 1;
+  private dernierDezoom = 0;
+
+  private sac: string[] = [];
+  private selection: string | null = null;
+  private enMain: string | null = null;
+  private sacOuvert = false;
+  private vignettes = new Map<string, string>();
+  private astucesVues = new Map<string, number>();
 
   private mode: Mode = 'piece';
-  private lieu: Lieu;
+  private lieu!: Lieu;
   private lacet = 0; // rotation gauche-droite voulue
   private tangage = 0; // rotation haut-bas voulue
   private lacetLisse = 0;
@@ -95,9 +139,18 @@ export class Jeu {
   private tempsImages: number[] = [];
   private imagesParSeconde = 0;
 
-  constructor(canvas: HTMLCanvasElement, niveau: Niveau, ecouteurs: EcouteursJeu) {
-    this.niveau = niveau;
+  constructor(canvas: HTMLCanvasElement, fabrique: () => Niveau, ecouteurs: EcouteursJeu) {
+    this.fabrique = fabrique;
     this.ecouteurs = ecouteurs;
+    this.moteur = {
+      allumer: (allume) => this.allumer(allume),
+      message: (texte) => this.ecouteurs.message(texte),
+      declic: (force) => this.declic(force),
+      rafraichir: () => {
+        this.majHalo();
+        this.montrerAstuce();
+      },
+    };
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
@@ -111,8 +164,8 @@ export class Jeu {
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
     this.scene.environmentIntensity = 0.12;
-    this.scene.add(niveau.groupe);
     this.scene.add(this.camera);
+    this.examen.reflets(this.scene.environment!);
 
     const cible = new THREE.WebGLRenderTarget(4, 4, { samples: 4, type: THREE.HalfFloatType });
     this.composer = new EffectComposer(this.renderer, cible);
@@ -125,11 +178,10 @@ export class Jeu {
     this.halo.visibleEdgeColor.set(0xffd98a);
     this.halo.hiddenEdgeColor.set(0x5a4520);
     this.composer.addPass(this.halo);
+    this.composer.addPass(new PasseExamen(this.examen));
     this.composer.addPass(new OutputPass());
 
-    this.creerMarques();
-    this.lieu = this.trouverLieu(niveau.lieuDeDepart);
-    this.placerAuLieu(this.lieu);
+    this.chargerNiveau();
     this.redimensionner();
     window.addEventListener('resize', () => this.redimensionner());
     document.addEventListener('visibilitychange', () => {
@@ -137,12 +189,43 @@ export class Jeu {
     });
 
     brancherEntrees(canvas, {
-      glisser: (dx, dy) => this.glisser(dx, dy),
+      debutGlisser: (x, y) => this.debutGlisser(x, y),
+      glisser: (dx, dy, x, y) => this.glisser(dx, dy, x, y),
+      finGlisser: () => this.finGlisser(),
       appui: (x, y) => this.appui(x, y),
       doubleAppui: (x, y) => this.doubleAppui(x, y),
       zoomer: (f) => this.zoomer(f),
     });
     this.majHalo();
+  }
+
+  /** Construit (ou reconstruit) le niveau : tout repart de zéro. */
+  private chargerNiveau(): void {
+    if (this.niveau) {
+      this.scene.remove(this.niveau.groupe);
+      liberer(this.niveau.groupe);
+      for (const marque of this.marques.values()) this.scene.remove(marque);
+      this.marques.clear();
+    }
+    this.examen.vider();
+    this.niveau = this.fabrique();
+    this.scene.add(this.niveau.groupe);
+    this.pieces.clear();
+    for (const piece of this.niveau.pieces) this.pieces.set(piece.id, piece);
+    this.tenu = null;
+    this.manip = null;
+    this.sac = [];
+    this.selection = null;
+    this.enMain = null;
+    this.sacOuvert = false;
+    this.transition = null;
+    this.objetZoome = null;
+    this.zoomEnAttente = null;
+    this.zoomPiece = 1;
+    this.creerMarques();
+    this.allumer(false, true);
+    this.placerAuLieu(this.trouverLieu(this.niveau.lieuDeDepart));
+    this.mode = 'piece';
   }
 
   // ---------- Boucle ----------
@@ -175,8 +258,13 @@ export class Jeu {
       this.appliquerLumiere();
     }
 
+    this.animerPieces(dt);
+    this.examen.avancer(dt);
+
     const k = 1 - Math.exp(-dt * 16);
-    if (this.transition) {
+    if (this.tenu) {
+      // Un objet est tenu devant les yeux : la caméra ne bouge pas.
+    } else if (this.transition) {
       const tr = this.transition;
       tr.t = Math.min(1, tr.t + dt / tr.duree);
       const a = adoucir(tr.t);
@@ -229,6 +317,8 @@ export class Jeu {
     this.composer.setPixelRatio(this.ratioPixels);
     this.composer.setSize(l, h);
     this.camera.aspect = l / h;
+    this.examen.redimensionner(l / h);
+    this.placerExamen();
     this.camera.fov = this.fovVoulu();
     this.fovLisse = this.camera.fov;
     this.camera.updateProjectionMatrix();
@@ -319,7 +409,8 @@ export class Jeu {
       this.ecouteurs.message('Il fait trop sombre pour aller par là.');
       return false;
     }
-    if (this.transition) return false;
+    if (this.transition || this.tenu) return false;
+    if (this.sacOuvert) this.fermerSac();
     if (lieu.id === this.lieu.id && this.mode === 'piece') {
       if (puisZoomer) this.zoomerSur(puisZoomer);
       return true;
@@ -347,7 +438,8 @@ export class Jeu {
 
   /** Vue rapprochée d'un objet (double appui). */
   zoomerSur(objet: ObjetInteractif): boolean {
-    if (this.transition) return false;
+    if (this.transition || this.tenu || !objet.actif) return false;
+    if (this.sacOuvert) this.fermerSac();
     if (objet.lieu !== this.lieu.id || this.mode !== 'piece') {
       return this.allerA(objet.lieu, objet);
     }
@@ -360,19 +452,23 @@ export class Jeu {
     const q1 = new THREE.Quaternion();
     this.poseZoom(objet, v.azimut, v.hauteur, v.distance, p1, q1);
     this.changerMode('deplacement');
-    this.lancerTransition(p1, q1, () => this.changerMode('zoom'));
+    this.lancerTransition(p1, q1, () => {
+      this.changerMode('zoom');
+      this.montrerAstuce();
+    });
     return true;
   }
 
   /** Quitter la vue rapprochée. */
   retour(): void {
-    if (this.transition || this.mode !== 'zoom' || !this.objetZoome) return;
+    if (this.transition || this.tenu || this.mode !== 'zoom' || !this.objetZoome) return;
     const objet = this.objetZoome;
     const r = this.regardVers(this.lieu, objet.vue.cible);
     const p1 = new THREE.Vector3();
     const q1 = new THREE.Quaternion();
     this.posePiece(this.lieu, r.lacet, r.tangage, p1, q1);
     this.zoomPiece = 1;
+    this.manip = null;
     this.changerMode('deplacement');
     this.objetZoome = null;
     this.lancerTransition(p1, q1, () => {
@@ -380,6 +476,13 @@ export class Jeu {
       this.tangage = this.tangageLisse = r.tangage;
       this.changerMode('piece');
     });
+  }
+
+  /** Bouton Retour (ou Échap) : ferme d'abord ce qui est ouvert par-dessus. */
+  revenir(): void {
+    if (this.tenu) this.terminerExamen();
+    else if (this.sacOuvert) this.fermerSac();
+    else this.retour();
   }
 
   allumer(allume: boolean, immediat = false): void {
@@ -400,21 +503,72 @@ export class Jeu {
     this.scene.environmentIntensity = THREE.MathUtils.lerp(0.12, 0.4, this.lumiere);
   }
 
-  /** Remet le joueur au départ du niveau. */
+  /** Remet tout le niveau dans son état de départ (décor, sac, lumière). */
   recommencer(): void {
-    this.transition = null;
-    this.objetZoome = null;
-    this.zoomEnAttente = null;
-    this.zoomPiece = 1;
-    this.allumer(false, true);
-    this.placerAuLieu(this.trouverLieu(this.niveau.lieuDeDepart));
+    this.chargerNiveau();
     this.changerMode('piece');
+    this.ecouteurs.examen(null);
+    this.notifierSac();
   }
 
   // ---------- Gestes ----------
 
-  private glisser(dx: number, dy: number): void {
+  private debutGlisser(x: number, y: number): void {
+    this.manip = null;
+    if (this.transition || this.tenu || this.sacOuvert || this.mode !== 'zoom') return;
+    const piece = this.viserPiece(x, y, true);
+    if (!piece) return;
+    if (piece.type === 'glissiere') {
+      // Le tiroir suit le doigt le long de sa course, telle qu'on la voit à l'écran.
+      const parent = piece.objet.parent!;
+      const a = this.versEcran(parent.localToWorld(piece.fermee.clone()));
+      const b = this.versEcran(parent.localToWorld(piece.fermee.clone().addScaledVector(piece.axe, piece.course)));
+      const vx = b.x - a.x;
+      const vy = b.y - a.y;
+      const l2 = vx * vx + vy * vy;
+      if (l2 > 400) this.manip = { type: 'glissiere', piece, vx, vy, l2 };
+    } else if (piece.type === 'bascule') {
+      this.manip = { type: 'bascule', piece, cumul: 0, fait: false };
+    } else if (piece.type === 'rotatif') {
+      const centre = piece.objet.getWorldPosition(new THREE.Vector3());
+      const axe = new THREE.Vector3(piece.axe === 'x' ? 1 : 0, piece.axe === 'y' ? 1 : 0, piece.axe === 'z' ? 1 : 0)
+        .transformDirection(piece.objet.parent!.matrixWorld);
+      const c = this.versEcran(centre);
+      const sens = axe.dot(this.camera.position.clone().sub(centre)) >= 0 ? 1 : -1;
+      this.manip = { type: 'rotatif', piece, cx: c.x, cy: c.y, dernier: Math.atan2(y - c.y, x - c.x), sens };
+    }
+  }
+
+  private glisser(dx: number, dy: number, x: number, y: number): void {
     if (this.transition) return;
+    if (this.tenu || this.sacOuvert) {
+      this.examen.tourner(dx, dy);
+      return;
+    }
+    const m = this.manip;
+    if (m) {
+      if (m.type === 'glissiere') {
+        const o = limiter(m.piece.ouverture + (dx * m.vx + dy * m.vy) / m.l2, 0, 1);
+        m.piece.ouverture = m.piece.cible = o;
+        this.poserGlissiere(m.piece);
+      } else if (m.type === 'bascule') {
+        m.cumul += dy;
+        if (!m.fait && Math.abs(m.cumul) > 22) {
+          m.fait = true;
+          this.agir(m.piece);
+        }
+      } else {
+        const angle = Math.atan2(y - m.cy, x - m.cx);
+        let d = angle - m.dernier;
+        if (d > Math.PI) d -= 2 * Math.PI;
+        if (d < -Math.PI) d += 2 * Math.PI;
+        m.dernier = angle;
+        // À l'écran, l'axe vertical descend : le sens de rotation est inversé.
+        m.piece.angle = m.piece.angleCible = m.piece.angle - d * m.sens;
+        this.poserRotatif(m.piece);
+      }
+      return;
+    }
     if (this.mode === 'piece') {
       const k = (this.camera.fov * RAD) / Math.max(1, window.innerHeight);
       this.lacet += dx * k;
@@ -428,13 +582,51 @@ export class Jeu {
     }
   }
 
+  private finGlisser(): void {
+    const m = this.manip;
+    this.manip = null;
+    if (!m) return;
+    if (m.type === 'glissiere') {
+      // Lâché à mi-course : le tiroir finit tout seul sa course.
+      m.piece.cible = m.piece.ouverture > 0.5 ? 1 : 0;
+      if (m.piece.ouverture === m.piece.cible) this.finGlissiere(m.piece);
+    } else if (m.type === 'rotatif') {
+      const pas = (2 * Math.PI) / m.piece.crans;
+      const tours = Math.round(m.piece.angle / pas);
+      m.piece.angleCible = tours * pas;
+      const cran = ((tours % m.piece.crans) + m.piece.crans) % m.piece.crans;
+      if (cran !== m.piece.cran) {
+        m.piece.cran = cran;
+        this.declic('leger');
+        m.piece.surCran?.(cran, this.moteur);
+      }
+    }
+  }
+
   private zoomer(facteur: number): void {
     if (this.transition) return;
+    if (this.tenu || this.sacOuvert) {
+      this.examen.zoomer(facteur);
+      return;
+    }
     if (this.mode === 'piece') {
       this.zoomPiece = limiter(this.zoomPiece * facteur, 1, ZOOM_PIECE_MAX);
     } else if (this.mode === 'zoom' && this.objetZoome) {
       const v = this.objetZoome.vue;
-      this.distance = limiter(this.distance / facteur, v.distanceMin, v.distanceMax);
+      const voulue = this.distance / facteur;
+      this.distance = limiter(voulue, v.distanceMin, v.distanceMax);
+      // On continue d'écarter la vue alors qu'elle est déjà au plus large :
+      // c'est qu'on veut ressortir dans la pièce.
+      const t = performance.now();
+      if (t - this.dernierDezoom > 700 || facteur >= 1) this.depassement = 1;
+      if (facteur < 1 && voulue > v.distanceMax) {
+        this.dernierDezoom = t;
+        this.depassement *= voulue / v.distanceMax;
+        if (this.depassement > SORTIE_PAR_DEZOOM) {
+          this.depassement = 1;
+          this.retour();
+        }
+      }
     }
   }
 
@@ -449,7 +641,7 @@ export class Jeu {
       while (o) {
         if (o.userData.interactif) {
           const objet = this.niveau.objets.find((i) => i.id === o!.userData.interactif);
-          if (objet) return { objet };
+          if (objet?.actif) return { objet };
         }
         if (o.userData.lieu) return { lieu: o.userData.lieu as string };
         o = o.parent;
@@ -472,13 +664,54 @@ export class Jeu {
     return {};
   }
 
+  /** Pièce de l'objet regardé de près qui se trouve sous le doigt. */
+  private viserPiece(x: number, y: number, manipulable = false): Piece | null {
+    if (!this.objetZoome) return null;
+    const ndc = new THREE.Vector2((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
+    this.rayon.setFromCamera(ndc, this.camera);
+    let premiere: Piece | null = null;
+    for (const touche of this.rayon.intersectObject(this.niveau.groupe, true)) {
+      if (!estVisible(touche.object)) continue;
+      let piece: Piece | undefined;
+      for (let o: THREE.Object3D | null = touche.object; o && !piece; o = o.parent) {
+        if (o.userData.piece) piece = this.pieces.get(o.userData.piece as string);
+      }
+      if (!piece || piece.proprietaire !== this.objetZoome.id || !this.estDisponible(piece)) continue;
+      if (manipulable) {
+        if (piece.type !== 'ramassable') return piece;
+        continue;
+      }
+      // Un objet à prendre passe avant le tiroir qui le contient.
+      if (piece.type === 'ramassable') return piece;
+      premiere ??= piece;
+    }
+    return premiere;
+  }
+
+  private estDisponible(piece: Piece): boolean {
+    if (piece.type === 'ramassable' && piece.pris) return false;
+    return piece.disponible ? piece.disponible() : true;
+  }
+
   private appui(x: number, y: number): void {
-    if (this.mode !== 'piece' || this.transition) return;
+    if (this.transition || this.tenu || this.sacOuvert) return;
+    if (this.mode === 'zoom') {
+      if (this.enMain) {
+        this.utiliserA(this.enMain, x, y);
+        return;
+      }
+      const piece = this.viserPiece(x, y);
+      if (piece) this.agir(piece);
+      return;
+    }
+    if (this.mode !== 'piece') return;
     const vise = this.viser(x, y);
     if (vise.objet) {
       this.dernierObjetTouche = { objet: vise.objet, t: performance.now() };
       if (vise.objet.lieu !== this.lieu.id) {
         this.allerA(vise.objet.lieu);
+      } else if (this.enMain) {
+        this.utiliserA(this.enMain, x, y);
       } else if (this.astucesRestantes > 0) {
         this.astucesRestantes--;
         this.ecouteurs.message('Double appui pour regarder de plus près.');
@@ -490,6 +723,7 @@ export class Jeu {
   }
 
   private doubleAppui(x: number, y: number): void {
+    if (this.tenu || this.sacOuvert) return;
     // Le premier appui a peut-être déjà lancé le déplacement vers l'objet.
     const recent = this.dernierObjetTouche && performance.now() - this.dernierObjetTouche.t < 700 ? this.dernierObjetTouche.objet : null;
     if (this.mode === 'deplacement' && recent && !this.objetZoome) {
@@ -503,15 +737,289 @@ export class Jeu {
     else if (vise.lieu) this.allerA(vise.lieu);
   }
 
+  // ---------- Pièces qu'on manipule ----------
+
+  /** Appui sur une pièce : le tiroir s'ouvre, la manette bascule, l'anneau avance d'un cran, l'objet se prend. */
+  agir(piece: Piece): void {
+    if (!this.estDisponible(piece)) return;
+    if (piece.type === 'glissiere') {
+      piece.cible = piece.cible > 0.5 ? 0 : 1;
+    } else if (piece.type === 'bascule') {
+      piece.etat = !piece.etat;
+      this.declic('fort');
+      piece.surBascule?.(piece.etat, this.moteur);
+      this.montrerAstuce();
+    } else if (piece.type === 'rotatif') {
+      piece.cran = (piece.cran + 1) % piece.crans;
+      piece.angleCible += (2 * Math.PI) / piece.crans;
+      this.declic('leger');
+      piece.surCran?.(piece.cran, this.moteur);
+    } else {
+      this.prendre(piece);
+    }
+  }
+
+  private poserGlissiere(piece: Glissiere): void {
+    piece.objet.position.copy(piece.fermee).addScaledVector(piece.axe, piece.course * piece.ouverture);
+  }
+
+  private poserRotatif(piece: Rotatif): void {
+    piece.objet.rotation[piece.axe] = piece.angle;
+  }
+
+  private finGlissiere(piece: Glissiere): void {
+    this.declic('leger');
+    piece.surFin?.(piece.ouverture > 0.5, this.moteur);
+    this.majHalo();
+    this.montrerAstuce();
+  }
+
+  private animerPieces(dt: number): void {
+    for (const piece of this.niveau.pieces) {
+      if (piece.type === 'glissiere') {
+        if (piece.ouverture === piece.cible || this.manip?.piece === piece) continue;
+        const pas = dt / 0.38;
+        piece.ouverture =
+          piece.cible > piece.ouverture ? Math.min(piece.cible, piece.ouverture + pas) : Math.max(piece.cible, piece.ouverture - pas);
+        this.poserGlissiere(piece);
+        if (piece.ouverture === piece.cible) this.finGlissiere(piece);
+      } else if (piece.type === 'bascule') {
+        const cible = piece.etat ? 1 : 0;
+        if (piece.valeur === cible) continue;
+        const pas = dt / 0.16;
+        piece.valeur = cible > piece.valeur ? Math.min(cible, piece.valeur + pas) : Math.max(cible, piece.valeur - pas);
+        piece.objet.rotation[piece.axe] = THREE.MathUtils.lerp(piece.angles[0], piece.angles[1], adoucir(piece.valeur));
+      } else if (piece.type === 'rotatif') {
+        if (piece.angle === piece.angleCible || this.manip?.piece === piece) continue;
+        const reste = piece.angleCible - piece.angle;
+        piece.angle = Math.abs(reste) < 0.002 ? piece.angleCible : piece.angle + reste * (1 - Math.exp(-dt * 18));
+        this.poserRotatif(piece);
+      }
+    }
+  }
+
+  /** Petite vibration quand un mécanisme s'enclenche (sans effet sur ordinateur). */
+  private declic(force: 'leger' | 'fort' = 'leger'): void {
+    try {
+      navigator.vibrate?.(force === 'fort' ? [22, 45, 30] : 14);
+    } catch {
+      // Appareil sans vibreur : rien à faire.
+    }
+  }
+
+  /** Phrase d'aide de l'objet regardé de près (chaque phrase est montrée deux fois au plus). */
+  private montrerAstuce(): void {
+    if (this.mode !== 'zoom' || !this.objetZoome || this.tenu) return;
+    const texte = this.objetZoome.astuce?.();
+    if (!texte) return;
+    const vues = this.astucesVues.get(texte) ?? 0;
+    if (vues >= 2) return;
+    this.astucesVues.set(texte, vues + 1);
+    this.ecouteurs.message(texte);
+  }
+
+  // ---------- Objet tenu devant les yeux ----------
+
+  private prendre(piece: Ramassable): void {
+    if (this.transition || this.tenu || this.examen.occupe) return;
+    this.tenu = piece;
+    this.manip = null;
+    this.examen.placer(0, 0);
+    this.examen.prendre(piece.objet, this.camera);
+    this.declic('leger');
+    this.majHalo();
+    this.ecouteurs.examen({ nom: piece.nom, action: piece.article ? 'ranger' : 'reposer' });
+    const vues = this.astucesVues.get('tourner') ?? 0;
+    if (vues < 2) {
+      this.astucesVues.set('tourner', vues + 1);
+      this.ecouteurs.message('Glisse le doigt pour le faire tourner.');
+    }
+  }
+
+  /** Fin de l'examen : l'objet part dans le sac, ou retourne à sa place. */
+  terminerExamen(): void {
+    const piece = this.tenu;
+    if (!piece || this.examen.occupe) return;
+    if (piece.article) {
+      const article = piece.article;
+      // Il file vers l'icône du sac, en bas à gauche.
+      this.examen.escamoter(-0.86, -0.82, () => {
+        piece.pris = true;
+        this.tenu = null;
+        const proprietaire = this.niveau.objets.find((o) => o.id === piece.proprietaire);
+        if (proprietaire && proprietaire.objet === piece.objet) {
+          proprietaire.actif = false;
+          if (proprietaire.zone) proprietaire.zone.visible = false;
+        }
+        this.ajouterAuSac(article);
+        this.ecouteurs.examen(null);
+        this.ecouteurs.message(`${this.article(article).nom} : dans le sac.`);
+        if (this.mode === 'zoom' && this.objetZoome && !this.objetZoome.actif) this.retour();
+        this.majHalo();
+      });
+    } else {
+      this.examen.reposer(this.camera, () => {
+        this.tenu = null;
+        this.ecouteurs.examen(null);
+        this.majHalo();
+      });
+    }
+  }
+
+  // ---------- Le sac ----------
+
+  private article(id: string): Article {
+    const article = this.niveau.articles.find((a) => a.id === id);
+    if (!article) throw new Error(`Article inconnu : ${id}`);
+    return article;
+  }
+
+  private vignette(id: string): string {
+    let image = this.vignettes.get(id);
+    if (!image) {
+      image = this.examen.vignette(this.renderer, this.article(id).creer());
+      this.vignettes.set(id, image);
+    }
+    return image;
+  }
+
+  private notifierSac(): void {
+    this.ecouteurs.sac({
+      articles: this.sac.map((id) => {
+        const a = this.article(id);
+        return { id, nom: a.nom, description: a.description, vignette: this.vignette(id) };
+      }),
+      selection: this.selection,
+      enMain: this.enMain,
+      ouvert: this.sacOuvert,
+    });
+  }
+
+  private ajouterAuSac(id: string): void {
+    if (!this.sac.includes(id)) this.sac.push(id);
+    this.selection = id;
+    this.notifierSac();
+  }
+
+  /** Met un article dans le sac sans l'avoir trouvé (menu de test). */
+  donner(id: string): void {
+    this.article(id);
+    this.ajouterAuSac(id);
+    if (this.sacOuvert) this.montrerSelection();
+  }
+
+  /** L'objet montré se place à côté du panneau du sac (à droite, ou au-dessus sur un écran vertical). */
+  private placerExamen(): void {
+    if (!this.sacOuvert) this.examen.placer(0, 0);
+    else if (window.innerWidth >= window.innerHeight) this.examen.placer(0.42, 0.04);
+    else this.examen.placer(0, 0.46);
+  }
+
+  private montrerSelection(avecEclat = false): void {
+    if (this.selection && this.sac.includes(this.selection)) this.examen.montrer(this.article(this.selection).creer(), avecEclat);
+    else this.examen.vider(true);
+  }
+
+  ouvrirSac(): void {
+    if (this.transition || this.tenu || this.sacOuvert) return;
+    this.sacOuvert = true;
+    this.manip = null;
+    if (!this.selection || !this.sac.includes(this.selection)) this.selection = this.sac[this.sac.length - 1] ?? null;
+    this.placerExamen();
+    this.montrerSelection();
+    this.majHalo();
+    this.notifierSac();
+  }
+
+  fermerSac(): void {
+    if (!this.sacOuvert) return;
+    this.sacOuvert = false;
+    this.examen.vider();
+    this.placerExamen();
+    this.majHalo();
+    this.notifierSac();
+  }
+
+  selectionner(id: string): void {
+    if (!this.sac.includes(id)) return;
+    this.selection = id;
+    if (this.sacOuvert) this.montrerSelection();
+    this.notifierSac();
+  }
+
+  /** Garde un objet en main (ou plus aucun) : un appui sur le décor s'en servira. */
+  prendreEnMain(id: string | null): void {
+    this.enMain = id && this.sac.includes(id) ? id : null;
+    this.notifierSac();
+  }
+
+  /** Glisser un objet du sac sur un autre : s'ils vont ensemble, ils n'en font plus qu'un. */
+  assembler(a: string, b: string): boolean {
+    if (a === b || !this.sac.includes(a) || !this.sac.includes(b)) return false;
+    const recette = this.niveau.assemblages.find((r) => (r.a === a && r.b === b) || (r.a === b && r.b === a));
+    if (!recette) {
+      this.ecouteurs.message('Ces deux objets ne vont pas ensemble.');
+      return false;
+    }
+    const place = Math.min(this.sac.indexOf(a), this.sac.indexOf(b));
+    this.sac = this.sac.filter((id) => id !== a && id !== b);
+    this.sac.splice(place, 0, recette.resultat);
+    if (this.enMain === a || this.enMain === b) this.enMain = null;
+    this.selection = recette.resultat;
+    this.declic('fort');
+    if (this.sacOuvert) this.montrerSelection(true);
+    this.notifierSac();
+    this.ecouteurs.message(`Tu as assemblé : ${this.article(recette.resultat).nom}.`);
+    return true;
+  }
+
+  /** Se servir d'un objet du sac sur ce qui se trouve à cet endroit de l'écran. */
+  utiliserA(idArticle: string, x: number, y: number): boolean {
+    if (this.transition || this.tenu || !this.sac.includes(idArticle)) return false;
+    const cible = this.viser(x, y).objet;
+    if (!cible) {
+      this.ecouteurs.message("Il n'y a rien à faire ici avec ça.");
+      return false;
+    }
+    if (cible.lieu !== this.lieu.id) {
+      this.ecouteurs.message("Approche-toi d'abord.");
+      return false;
+    }
+    return this.utiliserSur(idArticle, cible.id);
+  }
+
+  utiliserSur(idArticle: string, idObjet: string): boolean {
+    const usage = this.niveau.utilisations.find((u) => u.article === idArticle && u.sur === idObjet);
+    if (!usage || !this.sac.includes(idArticle)) {
+      this.ecouteurs.message('Ça ne va pas ici.');
+      return false;
+    }
+    this.sac = this.sac.filter((id) => id !== idArticle);
+    if (this.enMain === idArticle) this.enMain = null;
+    if (this.selection === idArticle) this.selection = this.sac[this.sac.length - 1] ?? null;
+    this.declic('fort');
+    usage.effet(this.moteur);
+    this.notifierSac();
+    this.majHalo();
+    return true;
+  }
+
   // ---------- Halo et marques au sol ----------
 
   private objetsAvecHalo(): ObjetInteractif[] {
-    if (this.mode !== 'piece') return [];
-    return this.niveau.objets.filter((o) => o.lieu === this.lieu.id);
+    if (this.mode !== 'piece' || this.tenu || this.sacOuvert) return [];
+    return this.niveau.objets.filter((o) => o.actif && o.lieu === this.lieu.id);
+  }
+
+  /** En vue rapprochée, ce qu'on peut prendre est entouré d'un halo. */
+  private piecesAvecHalo(): Ramassable[] {
+    if (this.mode !== 'zoom' || !this.objetZoome || this.tenu || this.sacOuvert) return [];
+    const id = this.objetZoome.id;
+    return this.niveau.pieces.filter((p): p is Ramassable => p.type === 'ramassable' && p.proprietaire === id && this.estDisponible(p));
   }
 
   private majHalo(): void {
-    this.halo.selectedObjects = this.objetsAvecHalo().map((o) => o.objet);
+    this.halo.selectedObjects = [...this.objetsAvecHalo().map((o) => o.objet), ...this.piecesAvecHalo().map((p) => p.objet)];
     this.halo.enabled = this.halo.selectedObjects.length > 0;
   }
 
@@ -544,6 +1052,11 @@ export class Jeu {
 
   // ---------- Pour l'interface et les tests ----------
 
+  /** Envoie à l'interface l'état du sac (à l'ouverture du jeu). */
+  annoncer(): void {
+    this.notifierSac();
+  }
+
   listeLieux(): Lieu[] {
     return this.niveau.lieux;
   }
@@ -559,7 +1072,19 @@ export class Jeu {
       lieu: this.lieu.id,
       objetZoome: this.objetZoome?.id ?? null,
       lumiere: this.lumiereAllumee(),
-      halos: this.objetsAvecHalo().map((o) => o.id),
+      halos: [...this.objetsAvecHalo().map((o) => o.id), ...this.piecesAvecHalo().map((p) => p.id)],
+      examen: this.tenu ? this.tenu.id : null,
+      examenOccupe: this.examen.occupe,
+      sac: [...this.sac],
+      selection: this.selection,
+      enMain: this.enMain,
+      sacOuvert: this.sacOuvert,
+      pieces: Object.fromEntries(
+        this.niveau.pieces.map((p) => [
+          p.id,
+          p.type === 'glissiere' ? p.ouverture : p.type === 'bascule' ? (p.etat ? 1 : 0) : p.type === 'rotatif' ? p.cran : p.pris ? 1 : 0,
+        ]),
+      ),
       lacet: this.lacet,
       tangage: this.tangage,
       azimut: this.azimut,
@@ -571,12 +1096,34 @@ export class Jeu {
     };
   }
 
-  /** Position à l'écran d'un objet interactif ou de la marque d'un lieu. */
+  listeArticles(): Article[] {
+    return this.niveau.articles;
+  }
+
+  listePieces(): Piece[] {
+    return this.niveau.pieces;
+  }
+
+  /** Comme un appui sur la pièce (menu de test et tests). */
+  actionner(idPiece: string): void {
+    const piece = this.pieces.get(idPiece);
+    if (piece) this.agir(piece);
+  }
+
+  private versEcran(point: THREE.Vector3): { x: number; y: number } {
+    this.camera.updateMatrixWorld();
+    const p = point.clone().project(this.camera);
+    return { x: ((p.x + 1) / 2) * window.innerWidth, y: ((1 - p.y) / 2) * window.innerHeight };
+  }
+
+  /** Position à l'écran d'un objet interactif, d'une pièce ou de la marque d'un lieu. */
   aLEcran(id: string): { x: number; y: number; devant: boolean; derriere: boolean } | null {
     const objet = this.niveau.objets.find((o) => o.id === id);
+    const piece = this.pieces.get(id);
     const marque = this.marques.get(id);
     const p = new THREE.Vector3();
-    if (objet) p.copy(objet.vue.cible);
+    if (piece) p.copy(bornes(piece.objet).centre);
+    else if (objet) p.copy(objet.vue.cible);
     else if (marque) p.copy(marque.position);
     else return null;
     this.camera.updateMatrixWorld();

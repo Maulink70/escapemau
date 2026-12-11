@@ -31,12 +31,15 @@ escapemau/
 ├── vite.config.ts     ← Vite (racine app/, sortie dist/), manifeste PWA, service worker, numéro de version
 ├── app/               ← le jeu (application web installable) : index.html, public/ (icônes), src/
 │   └── src/           ← main.ts, style.css,
-│                        moteur/ : jeu.ts (rendu, caméra, déplacement, zoom, halo, finesse), entrees.ts (doigt et souris),
-│                                  formes.ts (formes simples, matières, symboles) ;
-│                        niveaux/ : types.ts (Niveau, Lieu, ObjetInteractif), niveau1.ts (décor, lieux, objets, lumières) ;
-│                        interface/ : interface.ts (accueil, pause, retour, messages, menu de test)
+│                        moteur/ : jeu.ts (rendu, caméra, déplacement, zoom, halo, finesse, pièces manipulables, sac),
+│                                  examen.ts (objet tenu « en lévitation » devant les yeux, vignettes du sac),
+│                                  entrees.ts (doigt et souris), formes.ts (formes simples, matières, symboles) ;
+│                        niveaux/ : types.ts (Niveau, Lieu, ObjetInteractif, pièces, articles, assemblages, utilisations),
+│                                   niveau1.ts (décor, lieux, objets, lumières, pièces, objets du sac) ;
+│                        interface/ : interface.ts (accueil, pause, retour, messages, menu de test),
+│                                     sac.ts (sac ouvert en grand, glisser-déposer, objet en main)
 ├── modeles/           ← (étape 2) objets 3D : sources Blender (.blend) et exports (.glb), un dossier par niveau
-├── outils/            ← tests/socle.e2e.cjs (test de bout en bout dans le navigateur de la session)
+├── outils/            ← tests/socle.e2e.cjs et tests/sac.e2e.cjs (tests de bout en bout dans le navigateur de la session)
 └── docs/              ← schémas des niveaux validés par Mauro (niveau-1.md + plan), references/ (images de style)
 ```
 
@@ -119,9 +122,10 @@ Un jeu d'escape room en 3D, **par niveaux** : finir un niveau débloque le suiva
 ## 5. Comment tester
 
 - `npm run build` (vérification TypeScript + compilation dans `dist/`).
-- `npm test` : lance `outils/tests/socle.e2e.cjs`, qui démarre lui-même `vite preview` (port 4173) et joue le socle dans le navigateur Playwright de la session : ordinateur à la souris, téléphone en paysage au doigt, relance hors ligne. `node outils/tests/socle.e2e.cjs <url> <dossier de captures>` pour viser un serveur déjà lancé. Durée : quelques minutes (la 3D est calculée sans carte graphique).
-- Le test pilote le jeu par `window.__jeu` (`etat()`, `aLEcran(id)`, `allerA`, `zoomerSur`, `allumer`, `recommencer`, `listeObjets`, `listeLieux`).
-- **Menu de test caché** : ajouter `?test` à l'adresse, ou 5 appuis rapides sur le numéro de version de l'accueil (mémorisé sur l'appareil). Un panneau « Menu de test » s'affiche alors dans le jeu (`?test=0` ou « Quitter le mode test » l'enlève) : allumer / éteindre, aller à un lieu, zoomer sur un objet, recommencer, images par seconde.
+- `npm test` : lance `outils/tests/socle.e2e.cjs` puis `outils/tests/sac.e2e.cjs`. Chacun démarre lui-même `vite preview` (port 4173) et joue dans le navigateur Playwright de la session. Socle : ordinateur à la souris, téléphone en paysage au doigt, relance hors ligne. Sac : du tiroir à la lumière à la souris, puis au doigt sur tablette (double appui, pincement, tiroir tiré, assemblage, objet en main), téléphone et tablette à la verticale. `node outils/tests/<test>.e2e.cjs <url> <dossier de captures>` pour viser un serveur déjà lancé. Durée : une dizaine de minutes en tout (la 3D est calculée sans carte graphique).
+- Les tests pilotent le jeu par `window.__jeu` (`etat()`, `aLEcran(id)`, `allerA`, `zoomerSur`, `allumer`, `recommencer`, `listeObjets`, `listeLieux`, `listePieces`, `listeArticles`, `actionner(idPiece)`, `donner(idArticle)`). `etat()` donne aussi `examen`, `sac`, `enMain`, `sacOuvert`, `pieces` (valeur de chaque pièce : ouverture d'un tiroir, cran d'un anneau, état d'une bascule) et `halos`.
+- **Gestes au doigt dans les tests** : le navigateur de la session met plus d'une demi-seconde à répondre à chaque commande tactile. Un appui ou un double appui doit donc partir **d'un bloc** (`Promise.all` des commandes `Input.dispatchTouchEvent`, comme le fait `touchscreen.tap`), sinon il dure trop longtemps pour être reconnu par le jeu.
+- **Menu de test caché** : ajouter `?test` à l'adresse, ou 5 appuis rapides sur le numéro de version de l'accueil (mémorisé sur l'appareil). Un panneau « Menu de test » s'affiche alors dans le jeu (`?test=0` ou « Quitter le mode test » l'enlève) : allumer / éteindre, aller à un lieu, zoomer sur un objet, mettre un objet dans le sac, recommencer, images par seconde.
 - Chromium préinstallé, WebGL 2 en rendu logiciel (`--enable-unsafe-swiftshader`) : lent (10 à 17 images par seconde) mais fidèle ; la fluidité réelle se juge sur les appareils de Mauro.
 - Mauro teste ensuite chaque lot mis en ligne sur sa tablette, son téléphone et son PC, et fait son retour.
 
@@ -178,7 +182,19 @@ Contenu à définir avec Mauro.
   - Finesse de l'image ajustée toute seule selon les images par seconde. Défaut trouvé et corrigé pendant les tests : l'écran clignotait en noir une image à chaque ajustement.
   - Tests : `npm run build` ; `npm test` = 32 vérifications réussies sur 32 (ordinateur, téléphone, hors ligne).
 - **Livraison 1 en ligne le 11/12/2026** (commit `9d1d510` fusionné dans `main` par avance rapide, sans pull request ; 2e déploiement du jour pour ce projet, les pushes de la branche de travail n'en ont déclenché aucun). Vérifiée en production par un seul contrôle : page servie, version affichée, pièce en pénombre puis éclairée, manifeste et service worker en place, aucune erreur JS.
-- **Prochaine action** : retour de Mauro sur la livraison 1 (fluidité et confort sur tablette, téléphone, PC), puis livraison 2 (manipulation et sac).
+- **Retour de Mauro sur la livraison 1 (11/12/2026, tablette)** : il ne pouvait pas dézoomer « correctement » (seul le bouton Retour, trop discret en haut à gauche, le permettait) ; il veut voir la tasse « en lévitation » devant ses yeux quand il la prend ; le tiroir du bureau ne s'ouvrait pas ; pas de sac en bas à gauche ; la tige ne se prenait pas. Ses choix (formulaire) : **go pour la livraison 2 avec mise en ligne dès qu'elle est testée** ; bouton Retour **en haut à gauche, plus gros**, et dézoom à deux doigts qui ramène dans la pièce ; tasse et peluche **reposées à leur place** après examen (seuls les objets utiles vont dans le sac) ; tiroir : **un appui l'ouvre, et on peut aussi le tirer**.
+- **Livraison 2 (manipulation et sac) codée et testée le 11/12/2026** :
+  - **Pièces manipulables** (`types.ts` : `Glissiere`, `Bascule`, `Rotatif`, `Ramassable`, marquées par `userData.piece`, rattachées à un objet interactif) : elles se manipulent en vue rapprochée, par un appui ou en glissant. Tiroir du bureau (un appui l'ouvre ou le referme, on peut le tirer ; lâché en route, il finit sa course du côté le plus proche), trois anneaux du cadran (un appui = un cran, ou on les tourne ; ils s'alignent sur le cran le plus proche ; pas encore d'énigme derrière), manette de l'interrupteur (appui ou glissement → lumière).
+  - **Objet tenu en lévitation** (`moteur/examen.ts`) : un appui sur la poignée, la tige, la tasse ou la peluche les amène devant les yeux, sur un voile sombre, bien éclairés ; on les tourne en glissant, on les grossit en écartant deux doigts (ou molette). Bouton « Mettre dans le sac » (poignée, tige : l'objet file vers l'icône du sac, puis retour automatique dans la pièce quand il n'y a plus rien à faire là) ou « Reposer » (tasse, peluche : elles retournent à leur place). Retour et Échap font la même chose que ce bouton. La lune se lit au fond de la tasse en la penchant.
+  - **Sac** (`interface/sac.ts`) : icône en bas à gauche avec le nombre d'objets ; un appui l'ouvre en grand (panneau à gauche, en bas sur une tablette tenue à la verticale) : vignettes 3D des objets, objet choisi en 3D à droite (on le tourne), nom et description. Glisser un objet sur un autre les assemble (poignée + tige = **manette**, montrée en 3D avec un éclat) ; refus : « Ces deux objets ne vont pas ensemble. ». Glisser un objet hors du panneau referme le sac et le pose sur le décor là où on le lâche ; ou bouton « Prendre en main » puis un appui sur le décor. Refus : « Ça ne va pas ici. », « Approche-toi d'abord. ».
+  - **Interrupteur** : la manette glissée dessus s'y emboîte ; un appui (ou un glissement) la bascule → « Clac ! », le spot s'allume.
+  - **Sortie de la vue rapprochée** : bouton Retour plus gros (60 px de haut, couleur laiton), Échap, et **dézoom** (resserrer deux doigts ou molette vers l'arrière au-delà du recul maximal).
+  - Phrases d'aide en arrivant devant un objet (« Appuie sur le tiroir pour l'ouvrir, ou tire-le vers toi. »…), deux fois au plus chacune. Halo en vue rapprochée sur ce qu'on peut prendre. Vibration brève à chaque déclic (téléphone et tablette).
+  - « Recommencer » reconstruit tout le niveau (`Jeu` reçoit une fabrique de niveau). Menu de test : « Mettre dans le sac ».
+  - Technique : l'objet tenu est dessiné par une passe à part (`PasseExamen`), après le halo et par-dessus la pièce ; la profondeur est effacée entre les deux (le réglage `clearDepth` de la passe standard de Three.js l'efface au mauvais moment).
+  - Pas encore : énigme du coffret (anneaux sans effet, tiroir du coffret, engrenages, manivelle, clé, porte), vitrine, carnet, sauvegarde, joueurs, sons, indices.
+  - Tests : `npm run build` ; `npm test` = socle 32 sur 32 + sac 56 sur 56 (ordinateur, tablette au doigt, téléphone, tablette à la verticale).
+- **Prochaine action** : retour de Mauro sur la livraison 2 (tablette surtout), puis livraison 3 (niveau 1 complet : coffret, clé, porte, sauvegarde, joueurs, carnet, scène de fin).
 
 ## 11. Problèmes connus
 

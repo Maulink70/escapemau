@@ -6,10 +6,12 @@ import { Interface } from './interface/interface';
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
 const ui = new Interface();
 
-const jeu = new Jeu(canvas, creerNiveau1(), {
+const jeu = new Jeu(canvas, creerNiveau1, {
   message: (texte) => ui.message(texte),
   lieu: (nom) => ui.lieu(nom),
   mode: (mode, objet) => ui.mode(mode, objet),
+  sac: (etat) => ui.sac(etat),
+  examen: (etat) => ui.examen(etat),
 });
 
 // Nouvelle version : jamais de rechargement en pleine partie, un bouton à l'accueil.

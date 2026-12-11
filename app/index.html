@@ -19,7 +19,45 @@
       <div id="lieu" aria-live="polite"></div>
       <button id="btn-menu" class="bouton-hud" aria-label="Menu">☰</button>
       <div id="message" role="status" aria-live="polite"></div>
+
+      <!-- Le sac : petite icône en bas à gauche, qui s'ouvre en grand -->
+      <button id="btn-sac" aria-label="Ouvrir le sac">
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M17 15v-3a7 7 0 0 1 14 0v3" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
+          <path d="M11 15h26l4 23a4 4 0 0 1-4 5H11a4 4 0 0 1-4-5z" fill="currentColor" />
+          <rect x="19" y="23" width="10" height="8" rx="2" fill="#1a1408" />
+        </svg>
+        <span id="sac-nombre" hidden></span>
+      </button>
+      <!-- Objet gardé en main : on le glisse (ou on appuie) sur le décor pour s'en servir -->
+      <div id="en-main" hidden>
+        <img id="en-main-image" alt="" draggable="false" />
+        <span id="en-main-nom"></span>
+        <button id="en-main-ranger" aria-label="Remettre dans le sac">×</button>
+      </div>
+      <!-- Objet du décor tenu devant les yeux -->
+      <div id="examen-actions" hidden>
+        <button id="btn-examen" class="bouton-principal"></button>
+      </div>
     </div>
+
+    <div id="sac" hidden>
+      <div id="sac-panneau">
+        <div class="sac-titre">
+          <h2>Sac</h2>
+          <button id="sac-fermer" aria-label="Fermer le sac">×</button>
+        </div>
+        <p id="sac-vide">Ton sac est vide pour l'instant.</p>
+        <div id="sac-grille"></div>
+        <div id="sac-fiche">
+          <h3 id="sac-nom"></h3>
+          <p id="sac-description"></p>
+          <button id="sac-en-main" class="bouton-principal">Prendre en main</button>
+        </div>
+        <p class="sac-aide">Glisse un objet sur un autre pour les assembler, ou hors du sac pour t'en servir.</p>
+      </div>
+    </div>
+    <img id="fantome" alt="" hidden draggable="false" />
 
     <div id="accueil" class="ecran">
       <div class="carte-accueil">
@@ -27,7 +65,7 @@
         <p class="sous-titre">Niveau 1 — Le cabinet de curiosités</p>
         <button id="btn-jouer" class="bouton-principal">Jouer</button>
         <button id="btn-maj" class="bouton-secondaire" hidden>Nouvelle version disponible — Mettre à jour</button>
-        <p class="note">Maquette en formes simples : on règle d'abord les gestes.</p>
+        <p class="note">Maquette en formes simples : on règle d'abord les gestes et le sac.</p>
         <p id="version" class="version"></p>
       </div>
     </div>

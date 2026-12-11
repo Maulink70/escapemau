@@ -2,8 +2,12 @@
 // pincement (deux doigts) et molette.
 
 export interface EcouteursEntrees {
-  /** Glissement d'un doigt ou de la souris, en pixels depuis le dernier appel. */
-  glisser(dx: number, dy: number): void;
+  /** Le doigt commence à glisser : x, y = l'endroit où il s'est posé. */
+  debutGlisser(x: number, y: number): void;
+  /** Glissement d'un doigt ou de la souris, en pixels depuis le dernier appel ; x, y = position actuelle. */
+  glisser(dx: number, dy: number, x: number, y: number): void;
+  /** Le doigt qui glissait se lève (ou un second doigt arrive). */
+  finGlisser(): void;
   /** Appui simple (x, y en pixels dans la fenêtre). */
   appui(x: number, y: number): void;
   /** Second appui rapproché au même endroit. */
@@ -49,6 +53,12 @@ export function brancherEntrees(surface: HTMLElement, ecouteurs: EcouteursEntree
       aGlisse: false,
     });
     if (doigts.size === 2) {
+      for (const d of doigts.values()) {
+        if (d.aGlisse) {
+          d.aGlisse = false;
+          ecouteurs.finGlisser();
+        }
+      }
       ecartPincement = ecart();
       pincementEnCours = true;
     }
@@ -69,10 +79,12 @@ export function brancherEntrees(surface: HTMLElement, ecouteurs: EcouteursEntree
       return;
     }
     if (!d.aGlisse && Math.hypot(d.x - d.departX, d.y - d.departY) > SEUIL_GLISSEMENT) {
+      if (pincementEnCours) return;
       d.aGlisse = true;
       surface.classList.add('glisse');
+      ecouteurs.debutGlisser(d.departX, d.departY);
     }
-    if (d.aGlisse && !pincementEnCours) ecouteurs.glisser(dx, dy);
+    if (d.aGlisse && !pincementEnCours) ecouteurs.glisser(dx, dy, d.x, d.y);
   }
 
   function leve(e: PointerEvent): void {
@@ -80,6 +92,7 @@ export function brancherEntrees(surface: HTMLElement, ecouteurs: EcouteursEntree
     if (!d) return;
     doigts.delete(e.pointerId);
     surface.classList.remove('glisse');
+    if (d.aGlisse) ecouteurs.finGlisser();
     if (doigts.size === 0) {
       const etaitPincement = pincementEnCours;
       pincementEnCours = false;
@@ -100,6 +113,7 @@ export function brancherEntrees(surface: HTMLElement, ecouteurs: EcouteursEntree
   }
 
   function annule(e: PointerEvent): void {
+    if (doigts.get(e.pointerId)?.aGlisse) ecouteurs.finGlisser();
     doigts.delete(e.pointerId);
     if (doigts.size === 0) pincementEnCours = false;
     surface.classList.remove('glisse');

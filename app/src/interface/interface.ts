@@ -1,7 +1,8 @@
 // Interface posée par-dessus la scène : accueil, pause, bouton retour,
-// messages, menu de test caché.
-import type { Jeu, Mode } from '../moteur/jeu';
+// messages, sac, objet tenu devant les yeux, menu de test caché.
+import type { EtatExamen, EtatSac, Jeu, Mode } from '../moteur/jeu';
 import type { ObjetInteractif } from '../niveaux/types';
+import { SacUI } from './sac';
 
 declare const __VERSION__: string;
 
@@ -19,6 +20,13 @@ export class Interface {
   private zoneMessage = el<HTMLDivElement>('message');
   private zoneLieu = el<HTMLDivElement>('lieu');
   private menuTest = el<HTMLDivElement>('menu-test');
+  private actionsExamen = el<HTMLDivElement>('examen-actions');
+  private btnExamen = el<HTMLButtonElement>('btn-examen');
+  private btnSac = el<HTMLButtonElement>('btn-sac');
+  private sacUI = new SacUI();
+  private modeCourant: Mode = 'piece';
+  private examenCourant: EtatExamen | null = null;
+  private sacOuvert = false;
   private minuterieMessage = 0;
   private minuterieLieu = 0;
   private jeu!: Jeu;
@@ -40,14 +48,17 @@ export class Interface {
       this.accueil.hidden = false;
     });
     el('btn-maj').addEventListener('click', options.mettreAJour);
-    this.btnRetour.addEventListener('click', () => jeu.retour());
+    this.btnRetour.addEventListener('click', () => jeu.revenir());
+    this.btnExamen.addEventListener('click', () => jeu.terminerExamen());
+    this.sacUI.brancher(jeu);
+    jeu.annoncer();
     el('test-fermer').addEventListener('click', () => (this.menuTest.hidden = true));
 
     window.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       if (!this.pause.hidden) this.fermerPause();
       else if (!this.accueil.hidden) return;
-      else if (jeu.etat().mode === 'zoom') jeu.retour();
+      else if (this.sacOuvert || this.examenCourant || jeu.etat().mode === 'zoom') jeu.revenir();
       else this.ouvrirPause();
     });
 
@@ -127,8 +138,33 @@ export class Interface {
   }
 
   mode(mode: Mode, objet: ObjetInteractif | null): void {
-    this.btnRetour.hidden = mode !== 'zoom';
+    this.modeCourant = mode;
+    this.majBoutons();
     if (mode === 'zoom' && objet) this.lieu(objet.nom);
+  }
+
+  /** Un objet du décor est tenu devant les yeux (ou ne l'est plus). */
+  examen(etat: EtatExamen | null): void {
+    this.examenCourant = etat;
+    this.actionsExamen.hidden = !etat;
+    this.hud.classList.toggle('avec-actions', etat !== null);
+    if (etat) {
+      this.btnExamen.textContent = etat.action === 'ranger' ? 'Mettre dans le sac' : 'Reposer';
+      this.lieu(etat.nom);
+    }
+    this.majBoutons();
+  }
+
+  sac(etat: EtatSac): void {
+    this.sacOuvert = etat.ouvert;
+    this.sacUI.afficher(etat);
+    this.majBoutons();
+  }
+
+  private majBoutons(): void {
+    this.btnRetour.hidden = this.modeCourant !== 'zoom' && !this.examenCourant;
+    // Pendant qu'on tient un objet devant les yeux, ou que le sac est déjà ouvert, son icône s'efface.
+    this.btnSac.hidden = this.examenCourant !== null || this.sacOuvert;
   }
 
   private construireMenuTest(): void {
@@ -157,7 +193,7 @@ export class Interface {
     const lieux = section('Aller à');
     for (const l of this.jeu.listeLieux()) {
       bouton(lieux, `${l.id} · ${l.nom}`, () => {
-        if (this.jeu.etat().mode === 'zoom') this.jeu.retour();
+        if (this.jeu.etat().mode === 'zoom') this.jeu.revenir();
         else this.jeu.allerA(l.id);
       });
     }
@@ -165,6 +201,11 @@ export class Interface {
     const objets = section('Zoomer sur');
     for (const o of this.jeu.listeObjets()) {
       bouton(objets, o.nom, () => this.jeu.zoomerSur(o));
+    }
+
+    const sac = section('Mettre dans le sac');
+    for (const a of this.jeu.listeArticles()) {
+      bouton(sac, a.nom, () => this.jeu.donner(a.id));
     }
 
     const divers = section('Divers');

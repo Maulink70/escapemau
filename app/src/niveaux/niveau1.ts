@@ -13,7 +13,19 @@ import {
   matiere,
   ombres,
 } from '../moteur/formes';
-import { appartientA, meneA, type Lieu, type Niveau, type ObjetInteractif, type VueRapprochee } from './types';
+import {
+  appartientA,
+  meneA,
+  pieceDe,
+  type Article,
+  type Assemblage,
+  type Lieu,
+  type Niveau,
+  type ObjetInteractif,
+  type Piece,
+  type Utilisation,
+  type VueRapprochee,
+} from './types';
 
 const LARGEUR = 6;
 const PROFONDEUR = 5;
@@ -34,7 +46,7 @@ function vue(
     cible: new THREE.Vector3(...cible),
     distance,
     distanceMin: distance * 0.55,
-    distanceMax: distance * 1.5,
+    distanceMax: distance * 1.3,
     azimut,
     azimutLibre: 50,
     hauteur,
@@ -44,10 +56,69 @@ function vue(
   };
 }
 
+// ---------- Les objets du sac (les mêmes formes servent dans le décor) ----------
+
+/** Poignée en bois tourné, avec sa bague en laiton percée d'un trou carré. */
+function formePoignee(): THREE.Group {
+  const g = new THREE.Group();
+  const manche = cylindre(0.017, 0.07, M.boisClair, 'x', 20);
+  const pommeau = sphere(0.024, M.boisClair, -0.04, 0, 0);
+  const bague = cylindre(0.02, 0.014, M.laiton, 'x', 20);
+  bague.position.x = 0.04;
+  const trou = boite(0.004, 0.014, 0.014, M.noir, 0.0475, 0, 0);
+  g.add(manche, pommeau, bague, trou);
+  return ombres(g);
+}
+
+/** Tige en laiton terminée par un bout carré. */
+function formeTige(): THREE.Group {
+  const g = new THREE.Group();
+  g.add(cylindre(0.008, 0.2, M.laiton, 'x'), boite(0.03, 0.016, 0.016, M.laiton, 0.11, 0, 0));
+  return ombres(g);
+}
+
+/** La poignée montée sur la tige. Le bout carré (qui entre dans l'interrupteur) est à l'origine. */
+function formeManette(): THREE.Group {
+  const g = new THREE.Group();
+  const tige = formeTige();
+  tige.position.x = 0.125;
+  tige.rotation.y = Math.PI;
+  const poignee = formePoignee();
+  poignee.position.x = 0.24;
+  poignee.rotation.y = Math.PI;
+  g.add(tige, poignee);
+  return g;
+}
+
+const ARTICLES: Article[] = [
+  {
+    id: 'poignee',
+    nom: 'Poignée en bois',
+    description: 'Une poignée en bois tourné. Sa bague en laiton est percée d\'un trou carré.',
+    creer: formePoignee,
+  },
+  {
+    id: 'tige',
+    nom: 'Tige en laiton',
+    description: 'Une tige en laiton. L\'un de ses bouts est carré.',
+    creer: formeTige,
+  },
+  {
+    id: 'manette',
+    nom: 'Manette',
+    description: 'La poignée montée sur la tige : une manette, comme celle qui manque quelque part.',
+    creer: formeManette,
+  },
+];
+
+const ASSEMBLAGES: Assemblage[] = [{ a: 'poignee', b: 'tige', resultat: 'manette' }];
+
 export function creerNiveau1(): Niveau {
   const groupe = new THREE.Group();
   groupe.name = 'niveau-1';
   const objets: ObjetInteractif[] = [];
+  const pieces: Piece[] = [];
+  const utilisations: Utilisation[] = [];
 
   /** Déclare un objet interactif : son visuel (halo) et sa zone de touche. */
   function interactif(
@@ -57,12 +128,25 @@ export function creerNiveau1(): Niveau {
     visuel: THREE.Object3D,
     zone: THREE.Mesh,
     vueRapprochee: VueRapprochee,
-  ): void {
+    astuce?: () => string | null,
+  ): ObjetInteractif {
     visuel.name = id;
     appartientA(visuel, id);
     appartientA(zone, id);
-    groupe.add(visuel, zone);
-    objets.push({ id, nom, lieu, objet: visuel, vue: vueRapprochee });
+    groupe.add(visuel);
+    // Une zone déjà rangée dans le visuel (tiroir) bouge avec lui.
+    if (!zone.parent) groupe.add(zone);
+    const objet: ObjetInteractif = { id, nom, lieu, objet: visuel, zone, vue: vueRapprochee, actif: true, astuce };
+    objets.push(objet);
+    return objet;
+  }
+
+  /** Déclare une pièce manipulable ; les objets 3D donnés la désignent sous le doigt. */
+  function piece<T extends Piece>(p: T, ...touches: THREE.Object3D[]): T {
+    pieceDe(p.objet, p.id);
+    for (const t of touches) pieceDe(t, p.id);
+    pieces.push(p);
+    return p;
   }
 
   // ---------- La pièce ----------
@@ -199,11 +283,18 @@ export function creerNiveau1(): Niveau {
     [0.05, M.laiton, 0.016],
     [0.03, matiere(0xe3c77a, 0.3, 0.9), 0.022],
   ];
-  for (const [rayon, mat, epaisseur] of anneaux) {
-    const anneau = cylindre(rayon, epaisseur, mat, 'z', 40);
+  anneaux.forEach(([rayon, mat, epaisseur], i) => {
+    // Chaque anneau tourne sur lui-même, par crans ; un point noir sert de repère.
+    const anneau = new THREE.Group();
+    const disque = cylindre(rayon, epaisseur, mat, 'z', 40);
+    const point = cylindre(0.0045, 0.002, M.noir, 'z', 12);
+    point.position.set(0, rayon - 0.011, epaisseur / 2 + 0.001);
+    point.castShadow = false;
+    anneau.add(disque, point);
     anneau.position.set(0, 0.085, 0.14 + epaisseur / 2);
     coffret.add(anneau);
-  }
+    piece({ type: 'rotatif', id: `anneau-${i + 1}`, proprietaire: 'coffret', objet: anneau, axe: 'z', crans: 8, cran: 0, angle: 0, angleCible: 0 });
+  });
   const repere = boite(0.014, 0.02, 0.012, M.noir, 0, 0.165, 0.146);
   coffret.add(repere);
   // Face droite : tiroir
@@ -235,6 +326,7 @@ export function creerNiveau1(): Niveau {
     coffret,
     zoneCoffret,
     vue([0, yCoffret + 0.1, 0], 0.8, 0, 62, { azimutLibre: 180, hauteurMin: 12, hauteurMax: 88, distanceMin: 0.42 }),
+    () => 'Les anneaux du cadran tournent : appuie dessus, ou fais-les tourner du doigt.',
   );
 
   // ---------- Bureau (angle sud-ouest), tiroir et tasse ----------
@@ -251,22 +343,67 @@ export function creerNiveau1(): Niveau {
   groupe.add(bureau);
   meneA(bureau, 'B');
 
+  // Le tiroir : une vraie caisse qui coulisse vers la pièce (+x), la poignée en bois dedans.
   const tiroir = new THREE.Group();
   tiroir.add(
     boite(0.03, 0.14, 1.08, M.boisClair, 0, 0, 0),
     sphere(0.02, M.laiton, 0.03, 0, -0.25),
     sphere(0.02, M.laiton, 0.03, 0, 0.25),
+    boite(0.46, 0.01, 1.02, M.boisFonce, -0.245, -0.06, 0), // fond
+    boite(0.46, 0.1, 0.012, M.bois, -0.245, -0.01, -0.514),
+    boite(0.46, 0.1, 0.012, M.bois, -0.245, -0.01, 0.514),
+    boite(0.012, 0.1, 1.02, M.bois, -0.474, -0.01, 0),
+    boite(0.3, 0.004, 0.24, M.papier, -0.19, -0.053, 0.3), // une vieille feuille, pour le décor
   );
-  tiroir.position.set(xBureau + 0.29, 0.66, zBureau);
-  const zoneTiroir = zoneDeTouche(0.2, 0.22, 1.12);
-  zoneTiroir.position.set(xBureau + 0.33, 0.66, zBureau);
+  const posTiroir = new THREE.Vector3(xBureau + 0.29, 0.66, zBureau);
+  tiroir.position.copy(posTiroir);
+  const zoneTiroir = zoneDeTouche(0.16, 0.22, 1.12);
+  zoneTiroir.position.set(0.02, 0, 0);
+  tiroir.add(zoneTiroir);
+
+  const poigneeBois = formePoignee();
+  poigneeBois.position.set(-0.13, -0.031, -0.2);
+  poigneeBois.rotation.y = 0.9;
+  const zonePoignee = zoneDeTouche(0.17, 0.1, 0.17);
+  poigneeBois.add(zonePoignee);
+  tiroir.add(poigneeBois);
+
+  const glissiereTiroir = piece(
+    {
+      type: 'glissiere',
+      id: 'tiroir-bureau',
+      proprietaire: 'tiroir',
+      objet: tiroir,
+      axe: new THREE.Vector3(1, 0, 0),
+      course: 0.34,
+      fermee: posTiroir.clone(),
+      ouverture: 0,
+      cible: 0,
+    },
+    zoneTiroir,
+  );
+  const prisePoignee = piece({
+    type: 'ramassable',
+    id: 'poignee',
+    proprietaire: 'tiroir',
+    objet: poigneeBois,
+    nom: 'Poignée en bois',
+    article: 'poignee',
+    pris: false,
+    disponible: () => glissiereTiroir.ouverture > 0.8,
+  });
   interactif(
     'tiroir',
     'Tiroir du bureau',
     'B',
     tiroir,
     zoneTiroir,
-    vue([xBureau + 0.3, 0.66, zBureau], 1.0, 90, 62, { hauteurMin: 30, hauteurMax: 88 }),
+    vue([xBureau + 0.36, 0.66, zBureau], 0.95, 90, 42, { hauteurMin: 18, hauteurMax: 80 }),
+    () => {
+      if (glissiereTiroir.cible < 0.5) return "Appuie sur le tiroir, ou tire-le vers toi, pour l'ouvrir.";
+      if (!prisePoignee.pris) return 'Appuie sur la poignée en bois pour la prendre.';
+      return null;
+    },
   );
 
   const tasse = new THREE.Group();
@@ -308,7 +445,9 @@ export function creerNiveau1(): Niveau {
       hauteurMax: 85,
       distanceMin: 0.2,
     }),
+    () => 'Appuie sur la tasse pour la prendre en main.',
   );
+  piece({ type: 'ramassable', id: 'tasse-en-main', proprietaire: 'tasse', objet: tasse, nom: 'Tasse', pris: false }, zoneTasse);
 
   // ---------- Étagère (angle nord-ouest), tige et peluche ----------
   const etagere = new THREE.Group();
@@ -339,9 +478,7 @@ export function creerNiveau1(): Niveau {
   groupe.add(etagere);
   meneA(etagere, 'C');
 
-  const tige = new THREE.Group();
-  const barre = cylindre(0.008, 0.2, M.laiton, 'x');
-  tige.add(barre, boite(0.03, 0.016, 0.016, M.laiton, 0.11, 0, 0));
+  const tige = formeTige();
   const posTige: [number, number, number] = [xEtagere - 0.35, 0.978, zEtagere + 0.05];
   tige.position.set(...posTige);
   tige.rotation.y = 0.25;
@@ -354,7 +491,9 @@ export function creerNiveau1(): Niveau {
     tige,
     zoneTige,
     vue([posTige[0], posTige[1], posTige[2]], 0.5, 0, 60, { azimutLibre: 60, hauteurMin: 25, hauteurMax: 85 }),
+    () => 'Appuie sur la tige pour la prendre.',
   );
+  piece({ type: 'ramassable', id: 'tige', proprietaire: 'tige', objet: tige, nom: 'Tige en laiton', article: 'tige', pris: false }, zoneTige);
 
   const peluche = new THREE.Group();
   const tshirt = cylindre(0.062, 0.085, M.tissuRouge, 'y', 20);
@@ -390,7 +529,9 @@ export function creerNiveau1(): Niveau {
     peluche,
     zonePeluche,
     vue([posPeluche[0], posPeluche[1] + 0.1, posPeluche[2]], 0.5, 0, 78, { azimutLibre: 75, hauteurMin: 40, hauteurMax: 100 }),
+    () => 'Appuie sur la peluche pour la prendre en main.',
   );
+  piece({ type: 'ramassable', id: 'peluche-en-main', proprietaire: 'peluche', objet: peluche, nom: 'Peluche', pris: false }, zonePeluche);
 
   // ---------- Vitrine (mur est, vers le fond) ----------
   const vitrine = new THREE.Group();
@@ -465,20 +606,63 @@ export function creerNiveau1(): Niveau {
   interrupteur.add(
     boite(0.03, 0.2, 0.13, M.laiton, 0, 0, 0),
     boite(0.012, 0.09, 0.03, M.noir, -0.012, 0, 0),
-    boite(0.03, 0.018, 0.018, M.fer, -0.025, 0, 0), // l'axe carré où manque la manette
+    boite(0.012, 0.022, 0.022, M.fer, -0.016, 0, 0), // le logement carré où manque la manette
   );
+  // La manette, cachée tant qu'on ne l'a pas posée ; elle bascule de haut en bas.
+  const levier = new THREE.Group();
+  const manettePosee = formeManette();
+  manettePosee.scale.setScalar(0.72);
+  manettePosee.rotation.y = Math.PI; // elle pointe vers la pièce
+  const zoneLevier = zoneDeTouche(0.26, 0.2, 0.16);
+  zoneLevier.position.set(-0.1, 0, 0);
+  levier.add(manettePosee, zoneLevier);
+  levier.position.set(-0.016, 0, 0);
+  levier.rotation.z = -0.55;
+  levier.visible = false;
+  interrupteur.add(levier);
   const zInterrupteur = 1.45;
   interrupteur.position.set(EST - 0.015, 1.3, zInterrupteur);
   const zoneInterrupteur = zoneDeTouche(0.22, 0.4, 0.34);
   zoneInterrupteur.position.set(EST - 0.1, 1.3, zInterrupteur);
+  const bascule = piece(
+    {
+      type: 'bascule',
+      id: 'manette-interrupteur',
+      proprietaire: 'interrupteur',
+      objet: levier,
+      axe: 'z',
+      angles: [-0.55, 0.55],
+      etat: false,
+      valeur: 0,
+      disponible: () => levier.visible,
+      surBascule: (etat, moteur) => {
+        moteur.allumer(etat);
+        if (etat) moteur.message('Clac ! Une lampe s\'allume au-dessus de la table.');
+      },
+    },
+    zoneLevier,
+  );
   interactif(
     'interrupteur',
     'Interrupteur',
     'D',
     interrupteur,
     zoneInterrupteur,
-    vue([EST - 0.03, 1.3, zInterrupteur], 0.6, -90, 85, { azimutLibre: 50, hauteurMin: 60, hauteurMax: 105 }),
+    vue([EST - 0.06, 1.3, zInterrupteur], 0.62, -90, 85, { azimutLibre: 50, hauteurMin: 60, hauteurMax: 105 }),
+    () => {
+      if (!levier.visible) return 'Il manque la manette de cet interrupteur.';
+      if (!bascule.etat) return 'Appuie sur la manette pour la basculer.';
+      return null;
+    },
   );
+  utilisations.push({
+    article: 'manette',
+    sur: 'interrupteur',
+    effet: (moteur) => {
+      levier.visible = true;
+      moteur.message('La manette s\'emboîte dans l\'interrupteur. Appuie dessus pour la basculer.');
+    },
+  });
 
   ombres(groupe);
   for (const sansOmbre of [plafond, vitreAvant, abatJour, ampoule, fil]) sansOmbre.castShadow = false;
@@ -513,6 +697,10 @@ export function creerNiveau1(): Niveau {
     lieux: creerLieux(),
     lieuDeDepart: 'A',
     objets,
+    pieces,
+    articles: ARTICLES,
+    assemblages: ASSEMBLAGES,
+    utilisations,
     hauteurDesYeux: 1.55,
     reglerLumiere(t: number) {
       ciel.intensity = THREE.MathUtils.lerp(0.6, 1.1, t);
