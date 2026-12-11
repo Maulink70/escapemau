@@ -221,7 +221,7 @@ Contenu à définir avec Mauro.
   - Défauts trouvés et corrigés pendant les tests : cadran trop petit ; tiroir du coffret hors de l'image vu de côté ; petit engrenage caché derrière la façade de son tiroir (il est maintenant debout) ; la lune n'était jamais notée quand on penchait la tasse tenue en main ; après la fin, la pièce restait sur le couloir derrière les menus.
   - Pas encore (livraison 4) : indices à trois paliers (le compteur affiche 0), sons, apprentissage des gestes, réglage de qualité dans la pause.
   - Tests : `npm run build` ; `npm test` = socle 41 sur 41 + sac 56 sur 56 + niveau 65 sur 65.
-  - Mise en ligne avec la marche libre, en une seule fusion dans `main` (4e déploiement du jour pour ce projet).
+- **Livraison 3 et marche libre en ligne le 11/12/2026** (commit `43424eb` fusionné dans `main` par avance rapide, sans pull request ; 4e déploiement du jour pour ce projet). Vérifiée en production par un seul contrôle, au doigt en taille tablette : version affichée, écran « Qui joue ? », accueil, marche jusqu'à un point du sol, coffret vu de près (cadran noté dans le carnet), tiroir du coffret verrouillé, sac, carnet et chronomètre à l'écran, aucune erreur JS.
 - **Prochaine action** : retour de Mauro sur la livraison 3 (tablette, téléphone, PC), puis livraison 4 (indices, sons, apprentissage des gestes, réglage de qualité).
 
 ## 11. Problèmes connus
