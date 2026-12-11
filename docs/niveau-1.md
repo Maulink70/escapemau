@@ -17,7 +17,7 @@ Pièce rectangulaire d'environ 6 m × 5 m, vue de dessus avec la porte d'entrée
 | E | Table centrale, sous le spot | Le **coffret** | après la lumière |
 | F | Vitrine (mur de droite, vers le fond) | Fermée par un loquet → **grand engrenage** | après la lumière |
 | G | Porte du fond | Serrure → niveau 2 | après la lumière |
-| — | Tableau (mur de droite) | Un symbole peint | visible après la lumière |
+| T | Tableau (mur de droite) | Un symbole peint | visible après la lumière |
 | — | Fenêtre (mur de gauche) | Faible lueur qui laisse deviner les meubles | — |
 
 Dans la pénombre, seuls B, C et D sont accessibles ; vers la table ou la vitrine, le jeu indique qu'il fait trop sombre.

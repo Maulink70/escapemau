@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0e0c09" />
+    <meta name="description" content="EscapeMau : jeu d'escape room en 3D." />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <title>EscapeMau</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene" aria-label="Scène du jeu"></canvas>
+
+    <!-- Interface posée par-dessus la scène -->
+    <div id="hud" hidden>
+      <button id="btn-retour" class="bouton-hud" hidden aria-label="Revenir en arrière">‹ Retour</button>
+      <div id="lieu" aria-live="polite"></div>
+      <button id="btn-menu" class="bouton-hud" aria-label="Menu">☰</button>
+      <div id="message" role="status" aria-live="polite"></div>
+    </div>
+
+    <div id="accueil" class="ecran">
+      <div class="carte-accueil">
+        <h1>EscapeMau</h1>
+        <p class="sous-titre">Niveau 1 — Le cabinet de curiosités</p>
+        <button id="btn-jouer" class="bouton-principal">Jouer</button>
+        <button id="btn-maj" class="bouton-secondaire" hidden>Nouvelle version disponible — Mettre à jour</button>
+        <p class="note">Maquette en formes simples : on règle d'abord les gestes.</p>
+        <p id="version" class="version"></p>
+      </div>
+    </div>
+
+    <div id="pause" class="ecran" hidden>
+      <div class="carte-accueil">
+        <h2>Pause</h2>
+        <button id="btn-reprendre" class="bouton-principal">Reprendre</button>
+        <button id="btn-accueil" class="bouton-secondaire">Retour à l'accueil</button>
+        <p id="version-pause" class="version"></p>
+      </div>
+    </div>
+
+    <div id="menu-test" hidden>
+      <div class="titre-test">Menu de test <button id="test-fermer" aria-label="Fermer le menu de test">×</button></div>
+      <div id="test-contenu"></div>
+    </div>
+
+    <div id="paysage">
+      <div>
+        <div class="tourne">⟳</div>
+        <p>Tourne ton téléphone à l'horizontale pour jouer.</p>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

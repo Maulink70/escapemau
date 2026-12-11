@@ -22,19 +22,21 @@
 
 ## 2. Structure du dépôt
 
-Prévue (créée au fil de l'étape 1) :
-
 ```
 escapemau/
 ├── CLAUDE.md          ← ce fichier
 ├── README.md          ← présentation courte pour Mauro
-├── vercel.json        ← les branches de travail ne déploient pas
-├── package.json       ← dépendances ; `npm run build` = vérif. TypeScript + compilation
-├── app/               ← le jeu (application web installable) : index.html, public/ (icônes, sons), src/
-│   └── src/           ← moteur (caméra, déplacement, zoom, halo, manipulation, sac, sauvegarde, sons),
-│                        niveaux/ (un dossier par niveau : décor, objets, étapes, indices), ecrans/
-├── modeles/           ← objets 3D : sources Blender (.blend) et exports (.glb), un dossier par niveau
-├── outils/            ← scripts : tests, captures Playwright
+├── vercel.json        ← compilation Vite ; les branches de travail ne déploient pas
+├── package.json       ← dépendances ; `npm run build` = vérif. TypeScript + compilation ; `npm test`
+├── vite.config.ts     ← Vite (racine app/, sortie dist/), manifeste PWA, service worker, numéro de version
+├── app/               ← le jeu (application web installable) : index.html, public/ (icônes), src/
+│   └── src/           ← main.ts, style.css,
+│                        moteur/ : jeu.ts (rendu, caméra, déplacement, zoom, halo, finesse), entrees.ts (doigt et souris),
+│                                  formes.ts (formes simples, matières, symboles) ;
+│                        niveaux/ : types.ts (Niveau, Lieu, ObjetInteractif), niveau1.ts (décor, lieux, objets, lumières) ;
+│                        interface/ : interface.ts (accueil, pause, retour, messages, menu de test)
+├── modeles/           ← (étape 2) objets 3D : sources Blender (.blend) et exports (.glb), un dossier par niveau
+├── outils/            ← tests/socle.e2e.cjs (test de bout en bout dans le navigateur de la session)
 └── docs/              ← schémas des niveaux validés par Mauro (niveau-1.md + plan), references/ (images de style)
 ```
 
@@ -116,9 +118,11 @@ Un jeu d'escape room en 3D, **par niveaux** : finir un niveau débloque le suiva
 
 ## 5. Comment tester
 
-- `npm run build` (vérification TypeScript + compilation) et les tests du dépôt.
-- Contrôle dans le navigateur Playwright de la session (Chromium préinstallé, WebGL 2 disponible en rendu logiciel : lent mais fidèle), en taille ordinateur et téléphone paysage, avec captures.
-- Le menu de test caché permet de vérifier une étape sans rejouer tout le niveau.
+- `npm run build` (vérification TypeScript + compilation dans `dist/`).
+- `npm test` : lance `outils/tests/socle.e2e.cjs`, qui démarre lui-même `vite preview` (port 4173) et joue le socle dans le navigateur Playwright de la session : ordinateur à la souris, téléphone en paysage au doigt, relance hors ligne. `node outils/tests/socle.e2e.cjs <url> <dossier de captures>` pour viser un serveur déjà lancé. Durée : quelques minutes (la 3D est calculée sans carte graphique).
+- Le test pilote le jeu par `window.__jeu` (`etat()`, `aLEcran(id)`, `allerA`, `zoomerSur`, `allumer`, `recommencer`, `listeObjets`, `listeLieux`).
+- **Menu de test caché** : ajouter `?test` à l'adresse, ou 5 appuis rapides sur le numéro de version de l'accueil (mémorisé sur l'appareil). Un panneau « Menu de test » s'affiche alors dans le jeu (`?test=0` ou « Quitter le mode test » l'enlève) : allumer / éteindre, aller à un lieu, zoomer sur un objet, recommencer, images par seconde.
+- Chromium préinstallé, WebGL 2 en rendu logiciel (`--enable-unsafe-swiftshader`) : lent (10 à 17 images par seconde) mais fidèle ; la fluidité réelle se juge sur les appareils de Mauro.
 - Mauro teste ensuite chaque lot mis en ligne sur sa tablette, son téléphone et son PC, et fait son retour.
 
 ## 6. Hébergement
@@ -164,7 +168,16 @@ Contenu à définir avec Mauro.
 
 - 11/12/2026 : cahier des charges validé (questionnaire, trois ajouts de Mauro : halo, sac en icône qui s'ouvre en grand, objet assemblé visible en 3D ; 12 améliorations retenues). Projet Vercel créé par Mauro et vérifié (READY, escapemau.vercel.app, page vide tant que rien n'est fusionné dans `main`). Dépôt mis en état : `CLAUDE.md`, `README.md`, `.gitignore`, `vercel.json` sur la branche de travail. Décision : on reste en session cloud pour le jeu, session locale sur le PC seulement pour Blender (étape 2).
 - 11/12/2026 (suite) : schéma du niveau 1 validé par Mauro (`docs/niveau-1.md`, plan en image) avec sa modification : les trois symboles sont au fond d'une tasse, sur un tableau et sur le t-shirt d'une peluche. Forme du coffret : coffre allongé. Ses quatre images de style rangées dans `docs/references/` (allégées à 1400 px).
-- **Prochaine action** : livraison 1 de l'étape 1 (socle), après le go de Mauro sur son plan.
+- 11/12/2026 (moteur) : question de Mauro sur Unreal Engine (possible, mais pas de version navigateur : programme à installer, tout en local sur le PC). Son choix : **web maintenant (Three.js), on tranche après la maquette** entre « Blender + web » et « refaire dans Unreal » pour la version habillée.
+- **Livraison 1 (socle) codée et testée le 11/12/2026** :
+  - Application installable (manifeste plein écran en paysage, icônes provisoires « trou de serrure »), jouable hors ligne (service worker, bouton « Nouvelle version disponible » à l'accueil), écran « tourne ton téléphone » à la verticale sur téléphone.
+  - Pièce du niveau 1 en formes simples (6 × 5 m : bureau, étagère, vitrine, tableau, table et lampe, coffret allongé, deux portes, interrupteur), en pénombre au départ. Les symboles (lune dans la tasse, étoile sur la peluche, œil sur le tableau) sont déjà posés.
+  - Gestes : glisser = regarder à 360°, appui sur une marque au sol ou sur un meuble = s'y rendre, double appui = vue rapprochée (on tourne autour de l'objet en glissant, pincement ou molette pour s'approcher), bouton Retour ou Échap. Halo sur les objets du lieu où l'on se trouve. Dans le noir, seuls l'entrée, le bureau, l'étagère et l'interrupteur sont accessibles (« Il fait trop sombre pour aller par là. »).
+  - Lieux : A Entrée, B Bureau, C Étagère, D Interrupteur ; après la lumière : E Table, F Vitrine, G Porte du fond, T Tableau (lieu ajouté par rapport au plan, pour voir le tableau de près).
+  - Pas encore : manipulation, sac, énigmes (l'interrupteur ne s'actionne que par le menu de test), sauvegarde, sons, indices.
+  - Finesse de l'image ajustée toute seule selon les images par seconde. Défaut trouvé et corrigé pendant les tests : l'écran clignotait en noir une image à chaque ajustement.
+  - Tests : `npm run build` ; `npm test` = 32 vérifications réussies sur 32 (ordinateur, téléphone, hors ligne).
+- **Prochaine action** : retour de Mauro sur la livraison 1 (fluidité et confort sur tablette, téléphone, PC), puis livraison 2 (manipulation et sac).
 
 ## 11. Problèmes connus
 
