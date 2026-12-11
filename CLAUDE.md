@@ -194,6 +194,7 @@ Contenu à définir avec Mauro.
   - Technique : l'objet tenu est dessiné par une passe à part (`PasseExamen`), après le halo et par-dessus la pièce ; la profondeur est effacée entre les deux (le réglage `clearDepth` de la passe standard de Three.js l'efface au mauvais moment).
   - Pas encore : énigme du coffret (anneaux sans effet, tiroir du coffret, engrenages, manivelle, clé, porte), vitrine, carnet, sauvegarde, joueurs, sons, indices.
   - Tests : `npm run build` ; `npm test` = socle 32 sur 32 + sac 56 sur 56 (ordinateur, tablette au doigt, téléphone, tablette à la verticale).
+- **Livraison 2 en ligne le 11/12/2026** (commit `548fa96` fusionné dans `main` par avance rapide, sans pull request ; 3e déploiement du jour pour ce projet). Vérifiée en production par un seul contrôle, au doigt en taille tablette : version affichée, icône du sac, tiroir ouvert d'un appui, poignée en lévitation puis rangée dans le sac, aucune erreur JS.
 - **Prochaine action** : retour de Mauro sur la livraison 2 (tablette surtout), puis livraison 3 (niveau 1 complet : coffret, clé, porte, sauvegarde, joueurs, carnet, scène de fin).
 
 ## 11. Problèmes connus
