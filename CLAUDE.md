@@ -177,6 +177,7 @@ Contenu à définir avec Mauro.
   - Pas encore : manipulation, sac, énigmes (l'interrupteur ne s'actionne que par le menu de test), sauvegarde, sons, indices.
   - Finesse de l'image ajustée toute seule selon les images par seconde. Défaut trouvé et corrigé pendant les tests : l'écran clignotait en noir une image à chaque ajustement.
   - Tests : `npm run build` ; `npm test` = 32 vérifications réussies sur 32 (ordinateur, téléphone, hors ligne).
+- **Livraison 1 en ligne le 11/12/2026** (commit `9d1d510` fusionné dans `main` par avance rapide, sans pull request ; 2e déploiement du jour pour ce projet, les pushes de la branche de travail n'en ont déclenché aucun). Vérifiée en production par un seul contrôle : page servie, version affichée, pièce en pénombre puis éclairée, manifeste et service worker en place, aucune erreur JS.
 - **Prochaine action** : retour de Mauro sur la livraison 1 (fluidité et confort sur tablette, téléphone, PC), puis livraison 2 (manipulation et sac).
 
 ## 11. Problèmes connus
