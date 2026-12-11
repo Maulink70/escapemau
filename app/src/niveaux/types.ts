@@ -2,6 +2,7 @@
 // fichier de ce genre, sans toucher au moteur.
 import * as THREE from 'three';
 import type { Rectangle } from '../moteur/chemin';
+import type { Symbole } from '../moteur/formes';
 
 /** Endroit de la pièce où le joueur peut se rendre. */
 export interface Lieu {
@@ -27,6 +28,8 @@ export interface VueRapprochee {
   hauteur: number;
   hauteurMin: number;
   hauteurMax: number;
+  /** Objet allongé le long de x : de combien la vue glisse vers le bout par lequel on le regarde (m). */
+  glissement?: number;
 }
 
 /** Objet sur lequel on peut zoomer (double appui) puis agir. */
@@ -43,6 +46,8 @@ export interface ObjetInteractif {
   actif: boolean;
   /** Petite phrase d'aide affichée en vue rapprochée, selon l'état du moment. */
   astuce?: () => string | null;
+  /** Appelé quand on arrive en vue rapprochée sur l'objet. */
+  surZoom?: (moteur: Moteur) => void;
 }
 
 // ---------- Pièces qu'on manipule en vue rapprochée ----------
@@ -57,6 +62,15 @@ export interface Moteur {
   declic(force?: 'leger' | 'fort'): void;
   /** À appeler quand le niveau a montré, caché ou changé quelque chose. */
   rafraichir(): void;
+  /** Inscrit un indice dans le carnet (une seule fois). */
+  noter(id: string): void;
+  /** Ce qu'on regarde de près : l'objet, et d'où (degrés). `null` hors de la vue rapprochée. */
+  regard(): { objet: string; azimut: number; hauteur: number } | null;
+  /** Côté d'où le joueur voit un objet, en degrés (0 = depuis +z, 90 = depuis +x, 180 = depuis -z). */
+  azimutDe(idObjet: string): number;
+  lumiere(): boolean;
+  /** Le niveau est réussi : la scène de fin commence. */
+  finir(): void;
 }
 
 interface PieceDeBase {
@@ -66,6 +80,8 @@ interface PieceDeBase {
   objet: THREE.Object3D;
   /** Faux tant que la pièce n'est pas accessible (cachée, pas encore posée…). */
   disponible?: () => boolean;
+  /** Phrase dite quand on touche la pièce alors qu'elle n'est pas disponible. */
+  refus?: () => string | null;
 }
 
 /** Pièce qui coulisse (tiroir) : un appui l'ouvre ou la ferme, on peut aussi la tirer. */
@@ -114,6 +130,8 @@ export interface Ramassable extends PieceDeBase {
   /** Article du sac obtenu ; absent = l'objet est reposé à sa place après examen. */
   article?: string;
   pris: boolean;
+  /** Appelé quand l'objet arrive devant les yeux. */
+  surPrise?: (moteur: Moteur) => void;
 }
 
 export type Piece = Glissiere | Bascule | Rotatif | Ramassable;
@@ -141,7 +159,44 @@ export interface Utilisation {
   article: string;
   /** Identifiant de l'objet interactif visé. */
   sur: string;
+  /** Phrase de refus si ce n'est pas possible pour l'instant (mauvais côté…), sinon `null`. */
+  refus?: (moteur: Moteur) => string | null;
   effet(moteur: Moteur): void;
+}
+
+// ---------- Carnet, étapes, sauvegarde ----------
+
+/** Indice que le joueur a vu : il s'inscrit dans le carnet et se relit à tout moment. */
+export interface EntreeCarnet {
+  id: string;
+  titre: string;
+  texte: string;
+  symbole?: Symbole;
+}
+
+/** Tout ce qu'il faut pour remettre un niveau dans l'état où on l'a laissé. */
+export interface EtatNiveau {
+  sac: string[];
+  /** Valeur de chaque pièce : tiroir ouvert (1) ou fermé (0), cran d'un anneau, objet pris (1)… */
+  pieces: Record<string, number>;
+  lumiere: boolean;
+  carnet: string[];
+  /** Ce que le niveau retient en plus (manette posée, cadran résolu…). */
+  propre: Record<string, number | boolean>;
+}
+
+/** Étape du niveau à laquelle le menu de test sait sauter. */
+export interface Etape {
+  id: string;
+  nom: string;
+  etat: EtatNiveau;
+}
+
+/** Scène de fin : d'où la caméra regarde la porte s'ouvrir, puis jusqu'où elle avance. */
+export interface Sortie {
+  depart: [number, number];
+  arrivee: [number, number];
+  regard: THREE.Vector3;
 }
 
 export interface Niveau {
@@ -162,6 +217,14 @@ export interface Niveau {
   articles: Article[];
   assemblages: Assemblage[];
   utilisations: Utilisation[];
+  carnet: EntreeCarnet[];
+  etapes: Etape[];
+  sortie: Sortie;
+  /** Animations propres au niveau (portes, engrenages…), à chaque image. */
+  avancer?(dt: number, moteur: Moteur): void;
+  /** Ce que le niveau retient en plus des pièces et du sac. */
+  sauver(): Record<string, number | boolean>;
+  restaurer(propre: Record<string, number | boolean>): void;
 }
 
 /** Marque un objet 3D : le toucher mène à ce lieu. */

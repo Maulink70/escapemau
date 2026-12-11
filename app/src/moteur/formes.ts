@@ -109,43 +109,62 @@ export function engrenage(rayon: number, dents: number, epaisseur: number, mat: 
   return m;
 }
 
-export type Symbole = 'lune' | 'etoile' | 'oeil';
+export type Symbole =
+  | 'lune'
+  | 'etoile'
+  | 'oeil'
+  | 'triangle'
+  | 'losange'
+  | 'croix'
+  | 'goutte'
+  | 'sablier'
+  | 'eclair'
+  | 'carre';
 
-/** Dessine un symbole (une forme, jamais seulement une couleur) sur une petite image. */
-export function textureSymbole(symbole: Symbole, fond: string, trait: string): THREE.CanvasTexture {
+const dessins = new Map<string, HTMLCanvasElement>();
+
+/** Un symbole (une forme, jamais seulement une couleur) dessiné sur une petite image au fond transparent. */
+export function dessinSymbole(symbole: Symbole, trait: string): HTMLCanvasElement {
+  const cle = `${symbole}|${trait}`;
+  const connu = dessins.get(cle);
+  if (connu) return connu;
   const t = 256;
   const c = document.createElement('canvas');
   c.width = t;
   c.height = t;
   const g = c.getContext('2d')!;
-  g.fillStyle = fond;
-  g.fillRect(0, 0, t, t);
   g.fillStyle = trait;
   g.strokeStyle = trait;
-  g.lineWidth = 12;
+  g.lineWidth = 14;
   g.lineJoin = 'round';
+  g.lineCap = 'round';
   const m = t / 2;
+  const polygone = (points: Array<[number, number]>): void => {
+    g.beginPath();
+    points.forEach(([x, y], i) => (i === 0 ? g.moveTo(m + x, m + y) : g.lineTo(m + x, m + y)));
+    g.closePath();
+  };
   if (symbole === 'lune') {
     g.beginPath();
     g.arc(m, m, 78, 0, Math.PI * 2);
     g.fill();
-    g.fillStyle = fond;
+    // Le croissant : on retire un second disque, décalé.
+    g.globalCompositeOperation = 'destination-out';
     g.beginPath();
     g.arc(m + 38, m - 14, 66, 0, Math.PI * 2);
     g.fill();
+    g.globalCompositeOperation = 'source-over';
   } else if (symbole === 'etoile') {
-    g.beginPath();
+    const points: Array<[number, number]> = [];
     for (let i = 0; i < 10; i++) {
       const r = i % 2 === 0 ? 88 : 36;
       const a = -Math.PI / 2 + (i * Math.PI) / 5;
-      const x = m + Math.cos(a) * r;
-      const y = m + Math.sin(a) * r;
-      if (i === 0) g.moveTo(x, y);
-      else g.lineTo(x, y);
+      points.push([Math.cos(a) * r, Math.sin(a) * r]);
     }
-    g.closePath();
+    polygone(points);
     g.fill();
-  } else {
+  } else if (symbole === 'oeil') {
+    g.lineWidth = 12;
     g.beginPath();
     g.moveTo(m - 96, m);
     g.quadraticCurveTo(m, m - 86, m + 96, m);
@@ -155,10 +174,106 @@ export function textureSymbole(symbole: Symbole, fond: string, trait: string): T
     g.beginPath();
     g.arc(m, m, 30, 0, Math.PI * 2);
     g.fill();
+  } else if (symbole === 'triangle') {
+    polygone([
+      [0, -80],
+      [78, 60],
+      [-78, 60],
+    ]);
+    g.stroke();
+  } else if (symbole === 'losange') {
+    polygone([
+      [0, -92],
+      [60, 0],
+      [0, 92],
+      [-60, 0],
+    ]);
+    g.fill();
+  } else if (symbole === 'croix') {
+    g.lineWidth = 30;
+    g.lineCap = 'butt';
+    g.beginPath();
+    g.moveTo(m - 82, m);
+    g.lineTo(m + 82, m);
+    g.moveTo(m, m - 82);
+    g.lineTo(m, m + 82);
+    g.stroke();
+  } else if (symbole === 'goutte') {
+    g.beginPath();
+    g.moveTo(m, m - 94);
+    g.bezierCurveTo(m + 92, m + 6, m + 62, m + 88, m, m + 88);
+    g.bezierCurveTo(m - 62, m + 88, m - 92, m + 6, m, m - 94);
+    g.fill();
+  } else if (symbole === 'sablier') {
+    polygone([
+      [-66, -84],
+      [66, -84],
+      [0, 0],
+      [66, 84],
+      [-66, 84],
+      [0, 0],
+    ]);
+    g.fill();
+  } else if (symbole === 'eclair') {
+    polygone([
+      [22, -94],
+      [-52, 12],
+      [-6, 12],
+      [-26, 94],
+      [54, -20],
+      [6, -20],
+    ]);
+    g.fill();
+  } else {
+    g.strokeRect(m - 64, m - 64, 128, 128);
   }
+  dessins.set(cle, c);
+  return c;
+}
+
+/** Le symbole seul, en image (pour le carnet). */
+export function imageSymbole(symbole: Symbole, trait: string): string {
+  return dessinSymbole(symbole, trait).toDataURL('image/png');
+}
+
+/** Un symbole sur un fond uni (tableau, t-shirt, fond de tasse). */
+export function textureSymbole(symbole: Symbole, fond: string, trait: string): THREE.CanvasTexture {
+  const t = 256;
+  const c = document.createElement('canvas');
+  c.width = t;
+  c.height = t;
+  const g = c.getContext('2d')!;
+  g.fillStyle = fond;
+  g.fillRect(0, 0, t, t);
+  g.drawImage(dessinSymbole(symbole, trait), 0, 0);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Des symboles gravés en rond sur un disque (anneau de cadran), fond transparent.
+ * Le premier est en haut, les suivants dans le sens des aiguilles d'une montre.
+ * `rayon` et `taille` sont des fractions du rayon du disque.
+ */
+export function textureAnneau(symboles: Symbole[], rayon: number, taille: number, trait: string): THREE.CanvasTexture {
+  const t = 512;
+  const c = document.createElement('canvas');
+  c.width = t;
+  c.height = t;
+  const g = c.getContext('2d')!;
+  const cote = (taille * t) / 2;
+  symboles.forEach((symbole, k) => {
+    g.save();
+    g.translate(t / 2, t / 2);
+    g.rotate((k * Math.PI * 2) / symboles.length);
+    g.drawImage(dessinSymbole(symbole, trait), -cote / 2, (-rayon * t) / 2 - cote / 2, cote, cote);
+    g.restore();
+  });
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   return tex;
 }
 

@@ -10,9 +10,40 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { chemin, contraindre, type Point } from './chemin';
 import { brancherEntrees } from './entrees';
 import { Examen, PasseExamen, bornes, liberer } from './examen';
-import type { Article, Bascule, Glissiere, Lieu, Moteur, Niveau, ObjetInteractif, Piece, Ramassable, Rotatif } from '../niveaux/types';
+import type {
+  Article,
+  Bascule,
+  EntreeCarnet,
+  Etape,
+  EtatNiveau,
+  Glissiere,
+  Lieu,
+  Moteur,
+  Niveau,
+  ObjetInteractif,
+  Piece,
+  Ramassable,
+  Rotatif,
+} from '../niveaux/types';
 
-export type Mode = 'piece' | 'deplacement' | 'zoom';
+/** « fin » : la scène de fin du niveau se joue, on ne touche plus à rien. */
+export type Mode = 'piece' | 'deplacement' | 'zoom' | 'fin';
+
+/** Partie en cours, telle qu'on l'enregistre sur l'appareil. */
+export interface Partie {
+  etat: EtatNiveau;
+  position: [number, number];
+  lacet: number;
+  tangage: number;
+  /** Temps de jeu, en secondes. */
+  temps: number;
+  indices: number;
+}
+
+export interface ResultatNiveau {
+  temps: number;
+  indices: number;
+}
 
 /** Ce que l'interface affiche du sac. */
 export interface EtatSac {
@@ -35,6 +66,12 @@ export interface EcouteursJeu {
   mode(mode: Mode, objet: ObjetInteractif | null): void;
   sac(etat: EtatSac): void;
   examen(etat: EtatExamen | null): void;
+  /** Le carnet a changé ; `nouvelle` = l'entrée qui vient d'être notée. */
+  carnet(entrees: EntreeCarnet[], nouvelle: EntreeCarnet | null): void;
+  /** Quelque chose a changé dans la partie : c'est le moment d'enregistrer. */
+  changement(): void;
+  /** La scène de fin est terminée. */
+  fin(resultat: ResultatNiveau): void;
 }
 
 /** Geste en cours sur une pièce (le doigt l'a attrapée et la fait bouger). */
@@ -135,6 +172,12 @@ export class Jeu {
   private sacOuvert = false;
   private vignettes = new Map<string, string>();
   private astucesVues = new Map<string, number>();
+  private carnet: string[] = [];
+  /** Temps de jeu (secondes) : il ne court que pendant qu'on joue. */
+  private temps = 0;
+  private chrono = false;
+  private indices = 0;
+  private fini = false;
 
   private mode: Mode = 'piece';
   /** Là où se tient le joueur (x, z) : n'importe où sur le sol. */
@@ -147,6 +190,7 @@ export class Jeu {
   private tangageLisse = 0;
   private zoomPiece = 1;
   private fovLisse = FOV_PIECE;
+  private readonly tmpCentre = new THREE.Vector3();
 
   private objetZoome: ObjetInteractif | null = null;
   private azimut = 0;
@@ -183,7 +227,16 @@ export class Jeu {
       rafraichir: () => {
         this.majHalo();
         this.montrerAstuce();
+        this.signaler();
       },
+      noter: (id) => this.noter(id),
+      regard: () =>
+        this.mode === 'zoom' && this.objetZoome && !this.transition
+          ? { objet: this.objetZoome.id, azimut: this.azimutLisse, hauteur: this.hauteurLisse }
+          : null,
+      azimutDe: (idObjet) => this.azimutDe(idObjet),
+      lumiere: () => this.lumiereAllumee(),
+      finir: () => this.finir(),
     };
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -256,6 +309,10 @@ export class Jeu {
     this.objetZoome = null;
     this.zoomEnAttente = null;
     this.zoomPiece = 1;
+    this.carnet = [];
+    this.temps = 0;
+    this.indices = 0;
+    this.fini = false;
     this.creerMarques();
     this.allumer(false, true);
     this.placerAuLieu(this.trouverLieu(this.niveau.lieuDeDepart));
@@ -292,7 +349,9 @@ export class Jeu {
       this.appliquerLumiere();
     }
 
+    if (this.chrono && this.mode !== 'fin') this.temps += dt;
     this.animerPieces(dt);
+    this.niveau.avancer?.(dt, this.moteur);
     this.examen.avancer(dt);
 
     const k = 1 - Math.exp(-dt * 16);
@@ -384,8 +443,11 @@ export class Jeu {
   private poseZoom(o: ObjetInteractif, azimut: number, hauteur: number, distance: number, p: THREE.Vector3, q: THREE.Quaternion): void {
     const a = azimut * RAD;
     const h = Math.max(0.02, hauteur * RAD);
-    p.set(Math.sin(h) * Math.sin(a), Math.cos(h), Math.sin(h) * Math.cos(a)).multiplyScalar(distance).add(o.vue.cible);
-    const m = new THREE.Matrix4().lookAt(p, o.vue.cible, new THREE.Vector3(0, 1, 0));
+    // Objet allongé : vu par un bout, la vue glisse vers ce bout (ce qui en sort reste à l'image).
+    const centre = this.tmpCentre.copy(o.vue.cible);
+    centre.x += Math.sin(a) * (o.vue.glissement ?? 0);
+    p.set(Math.sin(h) * Math.sin(a), Math.cos(h), Math.sin(h) * Math.cos(a)).multiplyScalar(distance).add(centre);
+    const m = new THREE.Matrix4().lookAt(p, centre, new THREE.Vector3(0, 1, 0));
     q.setFromRotationMatrix(m);
   }
 
@@ -410,7 +472,7 @@ export class Jeu {
     this.majMarques();
   }
 
-  private lancerTransition(p1: THREE.Vector3, q1: THREE.Quaternion, fin: () => void, trajet?: THREE.Vector3[]): void {
+  private lancerTransition(p1: THREE.Vector3, q1: THREE.Quaternion, fin: () => void, trajet?: THREE.Vector3[], duree?: number): void {
     let distance = this.camera.position.distanceTo(p1);
     if (trajet) {
       distance = 0;
@@ -418,7 +480,7 @@ export class Jeu {
     }
     this.transition = {
       t: 0,
-      duree: limiter(0.55 + distance * 0.22, 0.6, 2),
+      duree: duree ?? limiter(0.55 + distance * 0.22, 0.6, 2),
       p0: this.camera.position.clone(),
       q0: this.camera.quaternion.clone(),
       p1,
@@ -500,6 +562,7 @@ export class Jeu {
         this.tangage = this.tangageLisse = r.tangage;
         this.changerMode('piece');
         if (lieu) this.ecouteurs.lieu(lieu.nom);
+        this.signaler();
         const suite = this.zoomEnAttente;
         this.zoomEnAttente = null;
         if (suite) this.zoomerSur(suite);
@@ -536,6 +599,7 @@ export class Jeu {
     this.lancerTransition(p1, q1, () => {
       this.changerMode('zoom');
       this.montrerAstuce();
+      objet.surZoom?.(this.moteur);
     });
     return true;
   }
@@ -571,6 +635,8 @@ export class Jeu {
     if (immediat) {
       this.lumiere = this.lumiereCible;
       this.appliquerLumiere();
+    } else {
+      this.signaler();
     }
     this.majMarques();
   }
@@ -584,12 +650,214 @@ export class Jeu {
     this.scene.environmentIntensity = THREE.MathUtils.lerp(0.12, 0.4, this.lumiere);
   }
 
-  /** Remet tout le niveau dans son état de départ (décor, sac, lumière). */
+  /** Remet tout le niveau dans son état de départ (décor, sac, lumière, temps). */
   recommencer(): void {
+    this.lancer(null);
+  }
+
+  // ---------- Partie : lancer, reprendre, enregistrer ----------
+
+  /** Reconstruit le niveau, puis reprend la partie donnée (ou repart du début). */
+  lancer(partie: Partie | null): void {
     this.chargerNiveau();
+    if (partie) {
+      this.appliquer(partie.etat);
+      this.temps = partie.temps;
+      this.indices = partie.indices;
+      this.position = contraindre(partie.position, this.niveau.sol, this.niveau.obstacles, RAYON_JOUEUR);
+      this.lieu = this.niveau.lieux.find((l) => Math.hypot(l.position[0] - this.position[0], l.position[1] - this.position[1]) < 0.06) ?? null;
+      this.lacet = this.lacetLisse = partie.lacet;
+      this.tangage = this.tangageLisse = limiter(partie.tangage, TANGAGE_MIN, TANGAGE_MAX);
+      this.posePiece(this.position, this.lacet, this.tangage, this.camera.position, this.camera.quaternion);
+    }
+    this.apresChargement();
+  }
+
+  /** Menu de test : saute à une étape du niveau (le temps continue). */
+  sauterA(idEtape: string): boolean {
+    const etape = this.niveau.etapes.find((e) => e.id === idEtape);
+    if (!etape) return false;
+    const temps = this.temps;
+    this.chargerNiveau();
+    this.appliquer(etape.etat);
+    this.temps = temps;
+    this.apresChargement();
+    this.signaler();
+    return true;
+  }
+
+  private apresChargement(): void {
     this.changerMode('piece');
     this.ecouteurs.examen(null);
     this.notifierSac();
+    this.ecouteurs.carnet(this.etatCarnet(), null);
+  }
+
+  /** Le temps ne court que pendant qu'on joue (pas à l'accueil ni en pause). */
+  suspendre(arret: boolean): void {
+    this.chrono = !arret;
+  }
+
+  /** L'état du niveau, tel qu'on peut le remettre plus tard. */
+  etatNiveau(): EtatNiveau {
+    return {
+      sac: [...this.sac],
+      pieces: Object.fromEntries(this.niveau.pieces.map((p) => [p.id, this.valeurPiece(p, true)])),
+      lumiere: this.lumiereAllumee(),
+      carnet: [...this.carnet],
+      propre: this.niveau.sauver(),
+    };
+  }
+
+  partie(): Partie {
+    let lacet = this.lacet;
+    let tangage = this.tangage;
+    if (this.objetZoome) {
+      const r = this.regardVers(this.position, this.objetZoome.vue.cible);
+      lacet = r.lacet;
+      tangage = r.tangage;
+    }
+    return {
+      etat: this.etatNiveau(),
+      position: [this.position[0], this.position[1]],
+      lacet,
+      tangage,
+      temps: Math.round(this.temps * 10) / 10,
+      indices: this.indices,
+    };
+  }
+
+  private valeurPiece(p: Piece, voulue = false): number {
+    if (p.type === 'glissiere') return voulue ? (p.cible > 0.5 ? 1 : 0) : p.ouverture;
+    if (p.type === 'bascule') return p.etat ? 1 : 0;
+    if (p.type === 'rotatif') return p.cran;
+    return p.pris ? 1 : 0;
+  }
+
+  /** Remet les pièces, le sac, le carnet et la lumière comme dans l'état donné (sans animation). */
+  private appliquer(etat: EtatNiveau): void {
+    for (const piece of this.niveau.pieces) {
+      const v = etat.pieces[piece.id];
+      if (v === undefined) continue;
+      if (piece.type === 'glissiere') {
+        piece.ouverture = piece.cible = v > 0.5 ? 1 : 0;
+        this.poserGlissiere(piece);
+      } else if (piece.type === 'bascule') {
+        piece.etat = v > 0.5;
+        piece.valeur = piece.etat ? 1 : 0;
+        piece.objet.rotation[piece.axe] = piece.angles[piece.etat ? 1 : 0];
+      } else if (piece.type === 'rotatif') {
+        piece.cran = ((Math.round(v) % piece.crans) + piece.crans) % piece.crans;
+        piece.angle = piece.angleCible = (piece.cran * 2 * Math.PI) / piece.crans;
+        this.poserRotatif(piece);
+      } else if (v > 0.5 && piece.article) {
+        piece.objet.removeFromParent();
+        this.marquerPris(piece);
+      }
+    }
+    this.sac = etat.sac.filter((id) => this.niveau.articles.some((a) => a.id === id));
+    this.selection = this.sac[this.sac.length - 1] ?? null;
+    this.carnet = etat.carnet.filter((id) => this.niveau.carnet.some((e) => e.id === id));
+    this.niveau.restaurer(etat.propre);
+    this.allumer(etat.lumiere, true);
+    this.majHalo();
+  }
+
+  /** L'objet a quitté le décor : son emplacement n'a plus de halo ni de vue rapprochée. */
+  private marquerPris(piece: Ramassable): void {
+    piece.pris = true;
+    const proprietaire = this.niveau.objets.find((o) => o.id === piece.proprietaire);
+    if (proprietaire && proprietaire.objet === piece.objet) {
+      proprietaire.actif = false;
+      if (proprietaire.zone) proprietaire.zone.visible = false;
+    }
+  }
+
+  private signaler(): void {
+    if (this.mode !== 'fin') this.ecouteurs.changement();
+  }
+
+  // ---------- Carnet ----------
+
+  private etatCarnet(): EntreeCarnet[] {
+    return this.carnet.map((id) => this.niveau.carnet.find((e) => e.id === id)!).filter(Boolean);
+  }
+
+  private noter(id: string): void {
+    const entree = this.niveau.carnet.find((e) => e.id === id);
+    if (!entree || this.carnet.includes(id) || this.mode === 'fin') return;
+    this.carnet.push(id);
+    this.ecouteurs.carnet(this.etatCarnet(), entree);
+    this.signaler();
+  }
+
+  private azimutDe(idObjet: string): number {
+    const objet = this.niveau.objets.find((o) => o.id === idObjet);
+    if (!objet) return 0;
+    const brut =
+      this.mode === 'zoom' && this.objetZoome === objet
+        ? this.azimut
+        : Math.atan2(this.position[0] - objet.vue.cible.x, this.position[1] - objet.vue.cible.z) / RAD;
+    return brut - Math.round(brut / 360) * 360;
+  }
+
+  // ---------- Scène de fin ----------
+
+  /** La porte s'ouvre : on se place devant, on la regarde s'ouvrir, puis on avance au travers. */
+  private finir(): void {
+    if (this.mode === 'fin') return;
+    const s = this.niveau.sortie;
+    if (this.sacOuvert) this.fermerSac();
+    this.enMain = null;
+    this.manip = null;
+    this.transition = null;
+    this.zoomEnAttente = null;
+    this.objetZoome = null;
+    this.zoomPiece = 1;
+    this.changerMode('fin');
+    this.notifierSac();
+    const y = this.niveau.hauteurDesYeux;
+    const r0 = this.regardVers(s.depart, s.regard);
+    r0.lacet = this.lacet + angleCourt(r0.lacet - this.lacet);
+    const p0 = new THREE.Vector3();
+    const q0 = new THREE.Quaternion();
+    this.posePiece(s.depart, r0.lacet, r0.tangage, p0, q0);
+    // À l'arrivée, on regarde droit devant soi.
+    const devant = new THREE.Vector3(2 * s.arrivee[0] - s.depart[0], y, 2 * s.arrivee[1] - s.depart[1]);
+    const r1 = this.regardVers(s.arrivee, devant);
+    r1.lacet = r0.lacet + angleCourt(r1.lacet - r0.lacet);
+    const p1 = new THREE.Vector3();
+    const q1 = new THREE.Quaternion();
+    this.posePiece(s.arrivee, r1.lacet, r1.tangage, p1, q1);
+    const avancer = (): void => {
+      this.lancerTransition(
+        p1,
+        q1,
+        () => {
+          this.position = [s.arrivee[0], s.arrivee[1]];
+          this.lacet = this.lacetLisse = r1.lacet;
+          this.tangage = this.tangageLisse = r1.tangage;
+          this.fini = true;
+          this.ecouteurs.fin({ temps: Math.round(this.temps), indices: this.indices });
+        },
+        undefined,
+        3.2,
+      );
+    };
+    this.lancerTransition(
+      p0,
+      q0,
+      () => {
+        this.position = [s.depart[0], s.depart[1]];
+        this.lieu = null;
+        this.lacet = this.lacetLisse = r0.lacet;
+        this.tangage = this.tangageLisse = r0.tangage;
+        // Un temps d'arrêt : la porte finit de s'ouvrir.
+        this.lancerTransition(p0.clone(), q0.clone(), avancer, undefined, 0.9);
+      },
+      undefined,
+      1.4,
+    );
   }
 
   // ---------- Gestes ----------
@@ -680,6 +948,7 @@ export class Jeu {
         m.piece.cran = cran;
         this.declic('leger');
         m.piece.surCran?.(cran, this.moteur);
+        this.signaler();
       }
     }
   }
@@ -746,19 +1015,35 @@ export class Jeu {
     this.allerAuPoint(point.x + d.x, point.z + d.y, point);
   }
 
-  /** Pièce de l'objet regardé de près qui se trouve sous le doigt. */
-  private viserPiece(x: number, y: number, manipulable = false): Piece | null {
-    if (!this.objetZoome) return null;
+  /** Pièces de l'objet regardé de près qui se trouvent sous le doigt, de la plus proche à la plus lointaine. */
+  private piecesSous(x: number, y: number): Piece[] {
+    if (!this.objetZoome) return [];
     const ndc = new THREE.Vector2((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
     this.rayon.setFromCamera(ndc, this.camera);
-    let premiere: Piece | null = null;
+    const trouvees: Piece[] = [];
     for (const touche of this.rayon.intersectObject(this.niveau.groupe, true)) {
       if (!estVisible(touche.object)) continue;
       let piece: Piece | undefined;
       for (let o: THREE.Object3D | null = touche.object; o && !piece; o = o.parent) {
         if (o.userData.piece) piece = this.pieces.get(o.userData.piece as string);
       }
-      if (!piece || piece.proprietaire !== this.objetZoome.id || !this.estDisponible(piece)) continue;
+      if (!piece) {
+        // Une surface pleine du décor cache ce qui est derrière elle (pas une vitre, ni une zone de touche).
+        const mat = (touche.object as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        const pleine = !touche.object.userData.zoneDeTouche && mat && !Array.isArray(mat) && mat.visible && !mat.transparent;
+        if (pleine) break;
+        continue;
+      }
+      if (piece.proprietaire === this.objetZoome.id && !trouvees.includes(piece)) trouvees.push(piece);
+    }
+    return trouvees;
+  }
+
+  /** Pièce de l'objet regardé de près qui se trouve sous le doigt. */
+  private viserPiece(x: number, y: number, manipulable = false): Piece | null {
+    let premiere: Piece | null = null;
+    for (const piece of this.piecesSous(x, y)) {
+      if (!this.estDisponible(piece)) continue;
       if (manipulable) {
         if (piece.type !== 'ramassable') return piece;
         continue;
@@ -768,6 +1053,17 @@ export class Jeu {
       premiere ??= piece;
     }
     return premiere;
+  }
+
+  /** Ce que dit la pièce touchée quand elle est bloquée (tiroir verrouillé, manivelle sans roues…). */
+  private refusSous(x: number, y: number): string | null {
+    for (const piece of this.piecesSous(x, y)) {
+      if (piece.type === 'ramassable' && piece.pris) continue;
+      if (this.estDisponible(piece)) return null;
+      const refus = piece.refus?.();
+      if (refus) return refus;
+    }
+    return null;
   }
 
   private estDisponible(piece: Piece): boolean {
@@ -783,7 +1079,12 @@ export class Jeu {
         return;
       }
       const piece = this.viserPiece(x, y);
-      if (piece) this.agir(piece);
+      if (piece) {
+        this.agir(piece);
+      } else {
+        const refus = this.refusSous(x, y);
+        if (refus) this.ecouteurs.message(refus);
+      }
       return;
     }
     if (this.mode !== 'piece') return;
@@ -835,11 +1136,13 @@ export class Jeu {
       this.declic('fort');
       piece.surBascule?.(piece.etat, this.moteur);
       this.montrerAstuce();
+      this.signaler();
     } else if (piece.type === 'rotatif') {
       piece.cran = (piece.cran + 1) % piece.crans;
       piece.angleCible += (2 * Math.PI) / piece.crans;
       this.declic('leger');
       piece.surCran?.(piece.cran, this.moteur);
+      this.signaler();
     } else {
       this.prendre(piece);
     }
@@ -858,6 +1161,7 @@ export class Jeu {
     piece.surFin?.(piece.ouverture > 0.5, this.moteur);
     this.majHalo();
     this.montrerAstuce();
+    this.signaler();
   }
 
   private animerPieces(dt: number): void {
@@ -920,6 +1224,7 @@ export class Jeu {
       this.astucesVues.set('tourner', vues + 1);
       this.ecouteurs.message('Glisse le doigt pour le faire tourner.');
     }
+    piece.surPrise?.(this.moteur);
   }
 
   /** Fin de l'examen : l'objet part dans le sac, ou retourne à sa place. */
@@ -930,13 +1235,8 @@ export class Jeu {
       const article = piece.article;
       // Il file vers l'icône du sac, en bas à gauche.
       this.examen.escamoter(-0.86, -0.82, () => {
-        piece.pris = true;
         this.tenu = null;
-        const proprietaire = this.niveau.objets.find((o) => o.id === piece.proprietaire);
-        if (proprietaire && proprietaire.objet === piece.objet) {
-          proprietaire.actif = false;
-          if (proprietaire.zone) proprietaire.zone.visible = false;
-        }
+        this.marquerPris(piece);
         this.ajouterAuSac(article);
         this.ecouteurs.examen(null);
         this.ecouteurs.message(`${this.article(article).nom} : dans le sac.`);
@@ -985,6 +1285,7 @@ export class Jeu {
     if (!this.sac.includes(id)) this.sac.push(id);
     this.selection = id;
     this.notifierSac();
+    this.signaler();
   }
 
   /** Met un article dans le sac sans l'avoir trouvé (menu de test). */
@@ -1007,7 +1308,7 @@ export class Jeu {
   }
 
   ouvrirSac(): void {
-    if (this.transition || this.tenu || this.sacOuvert) return;
+    if (this.transition || this.tenu || this.sacOuvert || this.mode === 'fin') return;
     this.sacOuvert = true;
     this.manip = null;
     if (!this.selection || !this.sac.includes(this.selection)) this.selection = this.sac[this.sac.length - 1] ?? null;
@@ -1056,6 +1357,7 @@ export class Jeu {
     if (this.sacOuvert) this.montrerSelection(true);
     this.notifierSac();
     this.ecouteurs.message(`Tu as assemblé : ${this.article(recette.resultat).nom}.`);
+    this.signaler();
     return true;
   }
 
@@ -1080,6 +1382,11 @@ export class Jeu {
       this.ecouteurs.message('Ça ne va pas ici.');
       return false;
     }
+    const refus = usage.refus?.(this.moteur);
+    if (refus) {
+      this.ecouteurs.message(refus);
+      return false;
+    }
     this.sac = this.sac.filter((id) => id !== idArticle);
     if (this.enMain === idArticle) this.enMain = null;
     if (this.selection === idArticle) this.selection = this.sac[this.sac.length - 1] ?? null;
@@ -1087,6 +1394,7 @@ export class Jeu {
     usage.effet(this.moteur);
     this.notifierSac();
     this.majHalo();
+    this.signaler();
     return true;
   }
 
@@ -1131,15 +1439,24 @@ export class Jeu {
     for (const lieu of this.niveau.lieux) {
       const g = this.marques.get(lieu.id);
       if (!g) continue;
-      g.visible = this.mode !== 'zoom' && lieu.id !== this.lieu?.id;
+      g.visible = (this.mode === 'piece' || this.mode === 'deplacement') && lieu.id !== this.lieu?.id;
     }
   }
 
   // ---------- Pour l'interface et les tests ----------
 
-  /** Envoie à l'interface l'état du sac (à l'ouverture du jeu). */
+  /** Envoie à l'interface l'état du sac et du carnet (à l'ouverture du jeu). */
   annoncer(): void {
     this.notifierSac();
+    this.ecouteurs.carnet(this.etatCarnet(), null);
+  }
+
+  listeEtapes(): Etape[] {
+    return this.niveau.etapes;
+  }
+
+  titreNiveau(): string {
+    return this.niveau.titre;
   }
 
   listeLieux(): Lieu[] {
@@ -1166,12 +1483,12 @@ export class Jeu {
       selection: this.selection,
       enMain: this.enMain,
       sacOuvert: this.sacOuvert,
-      pieces: Object.fromEntries(
-        this.niveau.pieces.map((p) => [
-          p.id,
-          p.type === 'glissiere' ? p.ouverture : p.type === 'bascule' ? (p.etat ? 1 : 0) : p.type === 'rotatif' ? p.cran : p.pris ? 1 : 0,
-        ]),
-      ),
+      pieces: Object.fromEntries(this.niveau.pieces.map((p) => [p.id, this.valeurPiece(p)])),
+      carnet: [...this.carnet],
+      propre: this.niveau.sauver(),
+      temps: this.temps,
+      chrono: this.chrono,
+      fini: this.fini,
       lacet: this.lacet,
       tangage: this.tangage,
       azimut: this.azimut,
@@ -1210,6 +1527,8 @@ export class Jeu {
     const marque = typeof id === 'string' ? this.marques.get(id) : undefined;
     const p = new THREE.Vector3();
     if (typeof id !== 'string') p.set(id[0], id[1], id[2]);
+    // Un tiroir se désigne par sa façade (son milieu est caché dans le meuble tant qu'il est fermé).
+    else if (piece?.type === 'glissiere') piece.objet.getWorldPosition(p);
     else if (piece) p.copy(bornes(piece.objet).centre);
     else if (objet) p.copy(objet.vue.cible);
     else if (marque) p.copy(marque.position);

@@ -9,9 +9,11 @@ import {
   sphere,
   engrenage,
   textureSymbole,
+  textureAnneau,
   zoneDeTouche,
   matiere,
   ombres,
+  type Symbole,
 } from '../moteur/formes';
 import {
   appartientA,
@@ -19,7 +21,11 @@ import {
   pieceDe,
   type Article,
   type Assemblage,
+  type EntreeCarnet,
+  type Etape,
+  type EtatNiveau,
   type Lieu,
+  type Moteur,
   type Niveau,
   type ObjetInteractif,
   type Piece,
@@ -90,6 +96,28 @@ function formeManette(): THREE.Group {
   return g;
 }
 
+/** Clé ancienne : anneau, tige, panneton. L'anneau est du côté des x négatifs. */
+function formeCle(): THREE.Group {
+  const g = new THREE.Group();
+  const anneau = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.004, 10, 24), M.laiton);
+  anneau.position.x = -0.04;
+  const tige = cylindre(0.004, 0.066, M.laiton, 'x', 14);
+  tige.position.x = 0.007;
+  g.add(anneau, tige, boite(0.01, 0.016, 0.004, M.laiton, 0.033, -0.01, 0), boite(0.006, 0.011, 0.004, M.laiton, 0.02, -0.008, 0));
+  return ombres(g);
+}
+
+const RAYON_PETIT = 0.028;
+const RAYON_GRAND = 0.06;
+
+function formePetitEngrenage(): THREE.Mesh {
+  return engrenage(RAYON_PETIT, 10, 0.008, M.laiton);
+}
+
+function formeGrandEngrenage(): THREE.Mesh {
+  return engrenage(RAYON_GRAND, 14, 0.012, M.laiton);
+}
+
 const ARTICLES: Article[] = [
   {
     id: 'poignee',
@@ -109,7 +137,51 @@ const ARTICLES: Article[] = [
     description: 'La poignée montée sur la tige : une manette, comme celle qui manque quelque part.',
     creer: formeManette,
   },
+  {
+    id: 'petit-engrenage',
+    nom: 'Petit engrenage',
+    description: 'Une petite roue dentée en laiton. Son trou est fin.',
+    creer: formePetitEngrenage,
+  },
+  {
+    id: 'grand-engrenage',
+    nom: 'Grand engrenage',
+    description: 'Une grande roue dentée en laiton. Son trou est large.',
+    creer: formeGrandEngrenage,
+  },
+  {
+    id: 'cle',
+    nom: 'Clé',
+    description: 'Une clé ancienne en laiton. Elle doit bien ouvrir quelque chose.',
+    creer: formeCle,
+  },
 ];
+
+// Le cadran : six symboles par anneau, le premier sous le repère au départ.
+// La lune, l'étoile et l'œil n'existent chacun que sur un seul anneau.
+const CADRAN: Array<{ symboles: Symbole[]; cible: number }> = [
+  { symboles: ['carre', 'triangle', 'lune', 'croix', 'goutte', 'eclair'], cible: 2 },
+  { symboles: ['losange', 'sablier', 'croix', 'carre', 'etoile', 'triangle'], cible: 4 },
+  { symboles: ['goutte', 'eclair', 'losange', 'oeil', 'sablier', 'carre'], cible: 3 },
+];
+
+const CARNET: EntreeCarnet[] = [
+  { id: 'cadran', titre: 'Le cadran du coffret', texte: 'Trois anneaux gravés de symboles tournent sous un repère. Reste à savoir lesquels y amener.' },
+  { id: 'lune', titre: 'Au fond de la tasse', texte: 'Une lune est peinte au fond de la tasse, sur le bureau.', symbole: 'lune' },
+  { id: 'etoile', titre: 'Sur la peluche', texte: 'Une étoile est cousue sur le t-shirt de la peluche, sur l\'étagère.', symbole: 'etoile' },
+  { id: 'oeil', titre: 'Sur le tableau', texte: 'Un œil est peint sur le tableau accroché au mur.', symbole: 'oeil' },
+];
+
+/** Tours de manivelle (en radians) pour lever le couvercle en entier. */
+const COURSE_MANIVELLE = Math.PI * 3;
+
+function adoucir(t: number): number {
+  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+}
+
+function approcher(valeur: number, cible: number, pas: number): number {
+  return cible > valeur ? Math.min(cible, valeur + pas) : Math.max(cible, valeur - pas);
+}
 
 const ASSEMBLAGES: Assemblage[] = [{ a: 'poignee', b: 'tige', resultat: 'manette' }];
 
@@ -133,13 +205,27 @@ export function creerNiveau1(): Niveau {
     visuel.name = id;
     appartientA(visuel, id);
     appartientA(zone, id);
-    groupe.add(visuel);
+    // Un visuel déjà rangé dans un autre objet (la serrure sur sa porte) bouge avec lui.
+    if (!visuel.parent) groupe.add(visuel);
     // Une zone déjà rangée dans le visuel (tiroir) bouge avec lui.
     if (!zone.parent) groupe.add(zone);
     const objet: ObjetInteractif = { id, nom, lieu, objet: visuel, zone, vue: vueRapprochee, actif: true, astuce };
     objets.push(objet);
     return objet;
   }
+
+  // Ce que le niveau retient de l'avancée du joueur.
+  let manetteEnPlace = false;
+  let cadranResolu = false;
+  let petitPose = false;
+  let grandPose = false;
+  /** Avancée de la manivelle : 0 = couvercle fermé, 1 = levé. */
+  let progression = 0;
+  let vitrineOuverte = false;
+  let ouvertureVitrine = 0;
+  let clePosee = false;
+  let sortieOuverte = false;
+  let ouvertureSortie = 0;
 
   /** Déclare une pièce manipulable ; les objets 3D donnés la désignent sous le doigt. */
   function piece<T extends Piece>(p: T, ...touches: THREE.Object3D[]): T {
@@ -155,14 +241,39 @@ export function creerNiveau1(): Niveau {
   sol.name = 'sol';
   const plafond = boite(LARGEUR, 0.1, PROFONDEUR, M.plafond, 0, HAUTEUR + 0.05, 0);
   plafond.name = 'plafond';
-  const murNord = boite(LARGEUR, HAUTEUR, 0.1, M.mur, 0, HAUTEUR / 2, NORD - 0.05);
+  // Le mur du fond est percé à l'endroit de la porte : derrière, un bout de couloir.
+  const LARGEUR_PORTE = 0.95;
+  const HAUTEUR_PORTE = 2.05;
+  const cote = (LARGEUR - LARGEUR_PORTE) / 2;
+  const murNord = new THREE.Group();
+  murNord.add(
+    boite(cote, HAUTEUR, 0.1, M.mur, -(LARGEUR_PORTE / 2 + cote / 2), HAUTEUR / 2, NORD - 0.05),
+    boite(cote, HAUTEUR, 0.1, M.mur, LARGEUR_PORTE / 2 + cote / 2, HAUTEUR / 2, NORD - 0.05),
+    boite(LARGEUR_PORTE, HAUTEUR - HAUTEUR_PORTE, 0.1, M.mur, 0, (HAUTEUR + HAUTEUR_PORTE) / 2, NORD - 0.05),
+  );
+  const matLueur = new THREE.MeshBasicMaterial({ color: 0x000000 });
+  const lueurSortie = new THREE.Mesh(new THREE.PlaneGeometry(1.7, HAUTEUR), matLueur);
+  lueurSortie.position.set(0, HAUTEUR / 2, NORD - 2.35);
+  const couloir = new THREE.Group();
+  couloir.add(
+    boite(1.7, 0.1, 2.3, M.sol, 0, -0.05, NORD - 1.25),
+    boite(1.7, 0.1, 2.3, M.plafond, 0, HAUTEUR + 0.05, NORD - 1.25),
+    boite(0.1, HAUTEUR, 2.3, M.mur, -0.9, HAUTEUR / 2, NORD - 1.25),
+    boite(0.1, HAUTEUR, 2.3, M.mur, 0.9, HAUTEUR / 2, NORD - 1.25),
+    lueurSortie,
+  );
+  couloir.traverse((o) => (o.castShadow = false));
+  const lampeSortie = new THREE.PointLight(0xffe2b0, 0, 7, 1.4);
+  lampeSortie.position.set(0, 1.9, NORD - 1.3);
+  groupe.add(couloir, lampeSortie);
   const murSud = boite(LARGEUR, HAUTEUR, 0.1, M.mur, 0, HAUTEUR / 2, SUD + 0.05);
   const murOuest = boite(0.1, HAUTEUR, PROFONDEUR, M.mur, OUEST - 0.05, HAUTEUR / 2, 0);
   const murEst = boite(0.1, HAUTEUR, PROFONDEUR, M.mur, EST + 0.05, HAUTEUR / 2, 0);
   groupe.add(sol, plafond, murNord, murSud, murOuest, murEst);
   // Plinthes, pour donner l'échelle
   groupe.add(
-    boite(LARGEUR, 0.12, 0.03, M.boisFonce, 0, 0.06, NORD + 0.015),
+    boite(cote - 0.05, 0.12, 0.03, M.boisFonce, -(LARGEUR_PORTE / 2 + cote / 2 + 0.025), 0.06, NORD + 0.015),
+    boite(cote - 0.05, 0.12, 0.03, M.boisFonce, LARGEUR_PORTE / 2 + cote / 2 + 0.025, 0.06, NORD + 0.015),
     boite(LARGEUR, 0.12, 0.03, M.boisFonce, 0, 0.06, SUD - 0.015),
     boite(0.03, 0.12, PROFONDEUR, M.boisFonce, OUEST + 0.015, 0.06, 0),
     boite(0.03, 0.12, PROFONDEUR, M.boisFonce, EST - 0.015, 0.06, 0),
@@ -202,19 +313,26 @@ export function creerNiveau1(): Niveau {
   groupe.add(porteEntree);
   meneA(porteEntree, 'A');
 
-  const porteFond = new THREE.Group();
-  porteFond.add(
-    boite(0.95, 2.05, 0.05, M.bois, 0, 1.025, 0),
+  // L'encadrement reste en place ; le battant tourne sur ses gonds (à gauche) et s'ouvre vers le couloir.
+  const cadrePorte = new THREE.Group();
+  cadrePorte.add(
     boite(0.1, 2.15, 0.08, M.boisClair, -0.52, 1.075, 0),
     boite(0.1, 2.15, 0.08, M.boisClair, 0.52, 1.075, 0),
     boite(1.14, 0.1, 0.08, M.boisClair, 0, 2.15, 0),
-    boite(0.7, 0.75, 0.02, M.boisFonce, 0, 1.5, 0.03),
-    boite(0.7, 0.75, 0.02, M.boisFonce, 0, 0.55, 0.03),
   );
-  porteFond.position.set(0, 0, NORD + 0.03);
-  groupe.add(porteFond);
-  meneA(porteFond, 'G');
+  cadrePorte.position.set(0, 0, NORD + 0.03);
+  const battant = new THREE.Group();
+  battant.add(
+    boite(LARGEUR_PORTE, HAUTEUR_PORTE, 0.05, M.bois, LARGEUR_PORTE / 2, HAUTEUR_PORTE / 2, 0),
+    boite(0.7, 0.75, 0.02, M.boisFonce, LARGEUR_PORTE / 2, 1.5, 0.03),
+    boite(0.7, 0.75, 0.02, M.boisFonce, LARGEUR_PORTE / 2, 0.55, 0.03),
+  );
+  battant.position.set(-LARGEUR_PORTE / 2, 0, NORD + 0.03);
+  groupe.add(cadrePorte, battant);
+  meneA(cadrePorte, 'G');
+  meneA(battant, 'G');
 
+  const X_SERRURE = 0.34;
   const serrure = new THREE.Group();
   const poignee = sphere(0.04, M.laiton, 0, 0.13, 0.05);
   const tigePoignee = cylindre(0.012, 0.06, M.laiton, 'z');
@@ -223,17 +341,62 @@ export function creerNiveau1(): Niveau {
   const trouRond = cylindre(0.014, 0.005, M.noir, 'z');
   trouRond.position.set(0, 0, 0.014);
   serrure.add(boite(0.09, 0.26, 0.02, M.laiton, 0, 0.04, 0), poignee, tigePoignee, trou, trouRond);
-  serrure.position.set(0.34, 0.98, NORD + 0.07);
+  // La clé, cachée tant qu'on ne l'a pas mise ; elle tourne dans la serrure.
+  const cleSerrure = new THREE.Group();
+  const cleDansSerrure = formeCle();
+  cleDansSerrure.rotation.y = Math.PI / 2; // la tige s'enfonce dans la porte, l'anneau reste dehors
+  cleDansSerrure.position.z = 0.04;
+  cleDansSerrure.scale.setScalar(1.35);
+  const zoneCle = zoneDeTouche(0.12, 0.12, 0.12);
+  zoneCle.position.z = 0.06;
+  cleSerrure.add(cleDansSerrure, zoneCle);
+  cleSerrure.position.set(0, 0, 0.014);
+  cleSerrure.visible = false;
+  serrure.add(cleSerrure);
+  serrure.position.set(X_SERRURE + LARGEUR_PORTE / 2, 0.98, 0.04);
+  battant.add(serrure);
   const zoneSerrure = zoneDeTouche(0.3, 0.5, 0.25);
-  zoneSerrure.position.set(0.34, 1.03, NORD + 0.12);
+  zoneSerrure.position.set(0, 0.05, 0.05);
+  serrure.add(zoneSerrure);
+  piece(
+    {
+      type: 'bascule',
+      id: 'cle-serrure',
+      proprietaire: 'serrure',
+      objet: cleSerrure,
+      axe: 'z',
+      angles: [0, -Math.PI / 2],
+      etat: false,
+      valeur: 0,
+      disponible: () => clePosee && !sortieOuverte,
+      surBascule: (etat, moteur) => {
+        if (!etat) return;
+        sortieOuverte = true;
+        moteur.message('La clé tourne. La porte s\'ouvre…');
+        moteur.finir();
+      },
+    },
+    zoneCle,
+  );
   interactif(
     'serrure',
     'Serrure de la porte du fond',
     'G',
     serrure,
     zoneSerrure,
-    vue([0.34, 1.0, NORD + 0.07], 0.7, 0, 85, { azimutLibre: 40, hauteurMin: 60, hauteurMax: 100 }),
+    // Un peu de biais, pour bien voir la clé une fois qu'elle est dans la serrure.
+    vue([X_SERRURE, 1.0, NORD + 0.07], 0.7, 28, 82, { azimutLibre: 40, hauteurMin: 60, hauteurMax: 100 }),
+    () => (clePosee ? 'Appuie sur la clé pour la tourner.' : 'Cette serrure attend sa clé.'),
   );
+  utilisations.push({
+    article: 'cle',
+    sur: 'serrure',
+    effet: (moteur) => {
+      clePosee = true;
+      cleSerrure.visible = true;
+      moteur.message('La clé entre dans la serrure. Appuie dessus pour la tourner.');
+    },
+  });
 
   // ---------- Table centrale et lampe ----------
   const table = new THREE.Group();
@@ -264,70 +427,260 @@ export function creerNiveau1(): Niveau {
   groupe.add(abatJour, ampoule, fil);
 
   // ---------- Le coffret (boîte simple, forme « coffre allongé ») ----------
-  // Face avant vers +z (côté joueur), tiroir à droite (+x), engrenages à
-  // l'arrière (-z), manivelle à gauche (-x).
+  // Face avant vers +z (côté joueur) : le cadran. Tiroir à droite (+x), engrenages à
+  // l'arrière (-z), manivelle à gauche (-x), couvercle articulé à l'arrière.
   const coffret = new THREE.Group();
   const matCorps = matiere(0x7a6130, 0.55, 0.55);
   const yCoffret = 0.78;
+  /** Le coffret est construit à ces mesures, puis grossi d'un bloc pour que le cadran se lise bien. */
+  const ECHELLE_COFFRET = 1.3;
   coffret.add(
-    boite(0.44, 0.16, 0.28, matCorps, 0, 0.08, 0),
-    boite(0.455, 0.045, 0.295, M.laitonSombre, 0, 0.1825, 0), // couvercle
+    // Un bloc plein jusqu'au double fond, puis quatre parois autour du compartiment du haut.
+    boite(0.44, 0.115, 0.28, matCorps, 0, 0.0575, 0),
+    boite(0.44, 0.045, 0.012, matCorps, 0, 0.1375, 0.134),
+    boite(0.44, 0.045, 0.012, matCorps, 0, 0.1375, -0.134),
+    boite(0.012, 0.045, 0.256, matCorps, -0.214, 0.1375, 0),
+    boite(0.012, 0.045, 0.256, matCorps, 0.214, 0.1375, 0),
+    boite(0.416, 0.004, 0.256, M.tissuRouge, 0, 0.117, 0), // velours du compartiment
   );
   for (const x of [-0.215, 0.215]) {
     for (const z of [-0.135, 0.135]) {
-      coffret.add(boite(0.025, 0.21, 0.025, M.laiton, x, 0.105, z)); // cornières
+      coffret.add(boite(0.025, 0.16, 0.025, M.laiton, x, 0.08, z)); // cornières
     }
   }
-  // Face avant : cadran à trois anneaux
-  const anneaux: Array<[number, THREE.Material, number]> = [
-    [0.07, M.laitonSombre, 0.01],
-    [0.05, M.laiton, 0.016],
-    [0.03, matiere(0xe3c77a, 0.3, 0.9), 0.022],
+  // Le couvercle tourne autour de son bord arrière.
+  const couvercle = new THREE.Group();
+  couvercle.add(boite(0.455, 0.045, 0.295, M.laitonSombre, 0, 0.0225, 0.1475), boite(0.1, 0.012, 0.03, M.laiton, 0, 0.051, 0.1475));
+  couvercle.position.set(0, 0.16, -0.1475);
+  coffret.add(couvercle);
+
+  // Face avant : cadran à trois anneaux gravés de symboles, sous un repère.
+  const Y_CADRAN = 0.078;
+  const anneaux: Array<[number, THREE.Material, number, number, number]> = [
+    // rayon, matière, épaisseur, rayon des symboles et leur taille (fractions du rayon)
+    [0.07, M.laitonSombre, 0.01, 0.857, 0.25],
+    [0.05, M.laiton, 0.016, 0.8, 0.33],
+    [0.03, matiere(0xe3c77a, 0.3, 0.9), 0.022, 0.64, 0.46],
   ];
-  anneaux.forEach(([rayon, mat, epaisseur], i) => {
-    // Chaque anneau tourne sur lui-même, par crans ; un point noir sert de repère.
+  const piecesAnneaux = anneaux.map(([rayon, mat, epaisseur, rayonSymboles, taille], i) => {
     const anneau = new THREE.Group();
-    const disque = cylindre(rayon, epaisseur, mat, 'z', 40);
-    const point = cylindre(0.0045, 0.002, M.noir, 'z', 12);
-    point.position.set(0, rayon - 0.011, epaisseur / 2 + 0.001);
-    point.castShadow = false;
-    anneau.add(disque, point);
-    anneau.position.set(0, 0.085, 0.14 + epaisseur / 2);
+    const disque = cylindre(rayon, epaisseur, mat, 'z', 48);
+    const gravure = new THREE.Mesh(
+      new THREE.CircleGeometry(rayon, 48),
+      new THREE.MeshStandardMaterial({
+        map: textureAnneau(CADRAN[i].symboles, rayonSymboles, taille, '#1d1608'),
+        transparent: true,
+        depthWrite: false,
+        roughness: 0.7,
+        metalness: 0.1,
+      }),
+    );
+    gravure.position.z = epaisseur / 2 + 0.0006;
+    anneau.add(disque, gravure);
+    if (i === 2) {
+      const bouton = cylindre(0.007, 0.006, M.laitonSombre, 'z', 16);
+      bouton.position.z = epaisseur / 2 + 0.003;
+      anneau.add(bouton);
+    }
+    anneau.position.set(0, Y_CADRAN, 0.14 + epaisseur / 2);
     coffret.add(anneau);
-    piece({ type: 'rotatif', id: `anneau-${i + 1}`, proprietaire: 'coffret', objet: anneau, axe: 'z', crans: 8, cran: 0, angle: 0, angleCible: 0 });
+    return piece({
+      type: 'rotatif',
+      id: `anneau-${i + 1}`,
+      proprietaire: 'coffret',
+      objet: anneau,
+      axe: 'z',
+      crans: CADRAN[i].symboles.length,
+      cran: 0,
+      angle: 0,
+      angleCible: 0,
+      disponible: () => !cadranResolu,
+      surCran: (_cran, moteur) => verifierCadran(moteur),
+    });
   });
-  const repere = boite(0.014, 0.02, 0.012, M.noir, 0, 0.165, 0.146);
-  coffret.add(repere);
-  // Face droite : tiroir
-  coffret.add(boite(0.012, 0.07, 0.17, M.laiton, 0.226, 0.07, 0), sphere(0.012, M.laitonSombre, 0.24, 0.07, 0));
-  // Face arrière : platine, deux axes vides et un engrenage déjà en place
-  coffret.add(boite(0.3, 0.12, 0.008, M.laitonSombre, 0, 0.085, -0.144));
-  for (const x of [-0.085, 0.06]) {
-    const axe = cylindre(0.006, 0.03, M.fer, 'z');
-    axe.position.set(x, 0.085, -0.16);
-    coffret.add(axe);
+  function verifierCadran(moteur: Moteur): void {
+    if (cadranResolu || !piecesAnneaux.every((a, i) => a.cran === CADRAN[i].cible)) return;
+    cadranResolu = true;
+    moteur.declic('fort');
+    moteur.message('Clic ! Quelque chose s\'est libéré sur le côté droit du coffret.');
+    moteur.rafraichir();
   }
-  const roueFixe = engrenage(0.028, 10, 0.008, M.laiton);
-  roueFixe.position.set(-0.012, 0.1, -0.154);
-  coffret.add(roueFixe);
-  // Face gauche : manivelle
+  // Le repère : une petite pointe au-dessus du cadran.
+  const repere = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.012, 3), M.noir);
+  repere.rotation.x = Math.PI;
+  repere.position.set(0, 0.1545, 0.143);
+  coffret.add(repere);
+
+  // Face droite : un petit tiroir, verrouillé tant que le cadran n'est pas réglé.
+  const tiroirCoffret = new THREE.Group();
+  tiroirCoffret.add(
+    boite(0.012, 0.07, 0.17, M.laiton, 0, 0, 0),
+    sphere(0.012, M.laitonSombre, 0.014, 0, 0),
+    boite(0.13, 0.006, 0.15, M.boisFonce, -0.071, -0.03, 0),
+    boite(0.13, 0.05, 0.006, M.bois, -0.071, -0.008, -0.075),
+    boite(0.13, 0.05, 0.006, M.bois, -0.071, -0.008, 0.075),
+    boite(0.006, 0.05, 0.15, M.bois, -0.134, -0.008, 0),
+  );
+  const posTiroirCoffret = new THREE.Vector3(0.226, 0.06, 0);
+  tiroirCoffret.position.copy(posTiroirCoffret);
+  const zoneTiroirCoffret = zoneDeTouche(0.06, 0.1, 0.2);
+  zoneTiroirCoffret.position.set(0.01, 0, 0);
+  tiroirCoffret.add(zoneTiroirCoffret);
+  const petitEngrenage = formePetitEngrenage();
+  // Debout contre le fond, un peu couché : on le voit par-dessus la façade du tiroir.
+  petitEngrenage.quaternion.setFromEuler(new THREE.Euler(0, Math.PI / 2, 0.45, 'ZYX'));
+  petitEngrenage.position.set(-0.08, -0.001, 0);
+  const zonePetit = zoneDeTouche(0.09, 0.09, 0.05);
+  petitEngrenage.add(zonePetit);
+  tiroirCoffret.add(petitEngrenage);
+  coffret.add(tiroirCoffret);
+  const glissiereCoffret = piece(
+    {
+      type: 'glissiere',
+      id: 'tiroir-coffret',
+      proprietaire: 'coffret',
+      objet: tiroirCoffret,
+      axe: new THREE.Vector3(1, 0, 0),
+      course: 0.105,
+      fermee: posTiroirCoffret.clone(),
+      ouverture: 0,
+      cible: 0,
+      disponible: () => cadranResolu,
+      refus: () => 'Ce petit tiroir est verrouillé.',
+    },
+    zoneTiroirCoffret,
+  );
+  const prisePetit = piece({
+    type: 'ramassable',
+    id: 'petit-engrenage',
+    proprietaire: 'coffret',
+    objet: petitEngrenage,
+    nom: 'Petit engrenage',
+    article: 'petit-engrenage',
+    pris: false,
+    disponible: () => glissiereCoffret.ouverture > 0.8,
+  });
+
+  // Face arrière : une platine, une roue déjà en place, et deux axes vides (un fin, un gros).
+  const X_PETIT = -0.1;
+  const X_FIXE = -0.049;
+  const X_GRAND = 0.028;
+  const Y_ROUES = 0.08;
+  coffret.add(boite(0.36, 0.14, 0.008, M.laitonSombre, 0, Y_ROUES, -0.144));
+  const axeFin = cylindre(0.0042, 0.03, M.fer, 'z', 12);
+  axeFin.position.set(X_PETIT, Y_ROUES, -0.16);
+  const axeGros = cylindre(0.009, 0.03, M.fer, 'z', 16);
+  axeGros.position.set(X_GRAND, Y_ROUES, -0.16);
+  const axeFixe = cylindre(0.0042, 0.03, M.fer, 'z', 12);
+  axeFixe.position.set(X_FIXE, Y_ROUES, -0.16);
+  const roueFixe = formePetitEngrenage();
+  roueFixe.position.set(X_FIXE, Y_ROUES, -0.155);
+  const rouePetite = formePetitEngrenage();
+  rouePetite.position.set(X_PETIT, Y_ROUES, -0.155);
+  rouePetite.visible = false;
+  const roueGrande = formeGrandEngrenage();
+  roueGrande.position.set(X_GRAND, Y_ROUES, -0.158);
+  roueGrande.visible = false;
+  coffret.add(axeFin, axeGros, axeFixe, roueFixe, rouePetite, roueGrande);
+
+  // Face gauche : la manivelle. Elle n'entraîne rien tant qu'il manque des roues.
+  const manivelle = new THREE.Group();
   const moyeu = cylindre(0.022, 0.014, M.laiton, 'x');
-  moyeu.position.set(-0.229, 0.085, 0);
-  const bras = boite(0.008, 0.07, 0.016, M.laiton, -0.238, 0.115, 0);
+  const bras = boite(0.008, 0.07, 0.016, M.laiton, -0.009, 0.035, 0);
   const manche = cylindre(0.009, 0.04, M.boisFonce, 'x');
-  manche.position.set(-0.262, 0.145, 0);
-  coffret.add(moyeu, bras, manche);
+  manche.position.set(-0.033, 0.065, 0);
+  const zoneManivelle = zoneDeTouche(0.08, 0.2, 0.2);
+  zoneManivelle.position.set(-0.03, 0, 0);
+  manivelle.add(moyeu, bras, manche, zoneManivelle);
+  manivelle.position.set(-0.229, 0.08, 0);
+  coffret.add(manivelle);
+  const pieceManivelle = piece(
+    {
+      type: 'rotatif',
+      id: 'manivelle',
+      proprietaire: 'coffret',
+      objet: manivelle,
+      axe: 'x',
+      crans: 4,
+      cran: 0,
+      angle: 0,
+      angleCible: 0,
+      disponible: () => petitPose && grandPose && progression < 1,
+      refus: () => (progression >= 1 ? null : 'La manivelle tourne dans le vide : il manque des roues au mécanisme, à l\'arrière.'),
+    },
+    zoneManivelle,
+  );
+
+  // Dans le compartiment du haut : la clé.
+  const cle = formeCle();
+  cle.rotation.x = -Math.PI / 2;
+  cle.rotation.z = 0.5;
+  cle.position.set(0.02, 0.124, 0.01);
+  const zoneCleCoffret = zoneDeTouche(0.14, 0.1, 0.05);
+  cle.add(zoneCleCoffret);
+  coffret.add(cle);
+  const priseCle = piece({
+    type: 'ramassable',
+    id: 'cle',
+    proprietaire: 'coffret',
+    objet: cle,
+    nom: 'Clé',
+    article: 'cle',
+    pris: false,
+    disponible: () => progression >= 1,
+  });
+
   coffret.position.set(0, yCoffret, 0);
-  const zoneCoffret = zoneDeTouche(0.56, 0.34, 0.4);
-  zoneCoffret.position.set(0, yCoffret + 0.12, 0);
-  interactif(
+  coffret.scale.setScalar(ECHELLE_COFFRET);
+  const zoneCoffret = zoneDeTouche(0.56 * ECHELLE_COFFRET, 0.34 * ECHELLE_COFFRET, 0.4 * ECHELLE_COFFRET);
+  zoneCoffret.position.set(0, yCoffret + 0.12 * ECHELLE_COFFRET, 0);
+  const objetCoffret = interactif(
     'coffret',
     'Coffret',
     'E',
     coffret,
     zoneCoffret,
-    vue([0, yCoffret + 0.1, 0], 0.8, 0, 62, { azimutLibre: 180, hauteurMin: 12, hauteurMax: 88, distanceMin: 0.42 }),
-    () => 'Les anneaux du cadran tournent : appuie dessus, ou fais-les tourner du doigt.',
+    vue([0, yCoffret + 0.09 * ECHELLE_COFFRET, 0], 0.88, 0, 62, { azimutLibre: 180, hauteurMin: 12, hauteurMax: 88, distanceMin: 0.36, glissement: 0.2 }),
+    () => {
+      if (!cadranResolu) return 'Les anneaux du cadran tournent : appuie dessus, ou fais-les tourner du doigt.';
+      if (glissiereCoffret.ouverture > 0.8 && !prisePetit.pris) return 'Appuie sur le petit engrenage pour le prendre.';
+      if (petitPose && grandPose && progression < 1) return 'Fais tourner la manivelle : appuie dessus, ou tourne-la du doigt.';
+      if (progression >= 1 && !priseCle.pris) return 'Appuie sur la clé pour la prendre.';
+      return null;
+    },
+  );
+  objetCoffret.surZoom = (moteur) => {
+    if (!cadranResolu) moteur.noter('cadran');
+  };
+  /** Les roues se posent à l'arrière du coffret : il faut être de ce côté-là. */
+  const derriereLeCoffret = (moteur: Moteur): string | null =>
+    Math.abs(moteur.azimutDe('coffret')) > 110 ? null : 'Rien ne peut recevoir cette roue de ce côté du coffret. Fais-en le tour.';
+  const roueComplete = (moteur: Moteur): void => {
+    if (petitPose && grandPose) moteur.message('Les roues s\'emboîtent. Il ne reste qu\'à tourner la manivelle, sur le côté.');
+  };
+  utilisations.push(
+    {
+      article: 'petit-engrenage',
+      sur: 'coffret',
+      refus: derriereLeCoffret,
+      effet: (moteur) => {
+        petitPose = true;
+        rouePetite.visible = true;
+        moteur.message('Le petit engrenage se glisse sur l\'axe fin.');
+        roueComplete(moteur);
+      },
+    },
+    {
+      article: 'grand-engrenage',
+      sur: 'coffret',
+      refus: derriereLeCoffret,
+      effet: (moteur) => {
+        grandPose = true;
+        roueGrande.visible = true;
+        moteur.message('Le grand engrenage se pose sur le gros axe.');
+        roueComplete(moteur);
+      },
+    },
   );
 
   // ---------- Bureau (angle sud-ouest), tiroir et tasse ----------
@@ -531,8 +884,19 @@ export function creerNiveau1(): Niveau {
     zonePeluche,
     vue([posPeluche[0], posPeluche[1] + 0.1, posPeluche[2]], 0.5, 0, 78, { azimutLibre: 75, hauteurMin: 40, hauteurMax: 100 }),
     () => 'Appuie sur la peluche pour la prendre en main.',
+  ).surZoom = (moteur) => moteur.noter('etoile');
+  piece(
+    {
+      type: 'ramassable',
+      id: 'peluche-en-main',
+      proprietaire: 'peluche',
+      objet: peluche,
+      nom: 'Peluche',
+      pris: false,
+      surPrise: (moteur) => moteur.noter('etoile'),
+    },
+    zonePeluche,
   );
-  piece({ type: 'ramassable', id: 'peluche-en-main', proprietaire: 'peluche', objet: peluche, nom: 'Peluche', pris: false }, zonePeluche);
 
   // ---------- Vitrine (mur est, vers le fond) ----------
   const vitrine = new THREE.Group();
@@ -550,9 +914,16 @@ export function creerNiveau1(): Niveau {
       vitrine.add(boite(0.04, 1.35, 0.04, M.boisFonce, xVitrine + x, 1.225, zVitrine + z));
     }
   }
-  const vitreAvant = boite(0.008, 1.33, 1.02, verre, xVitrine - 0.225, 1.225, zVitrine);
+  // La porte vitrée tourne sur ses gonds (côté fond de la pièce) et s'ouvre vers la pièce.
+  const porteVitrine = new THREE.Group();
+  const vitreAvant = boite(0.008, 1.33, 1.02, verre, 0, 0, 0.51);
   vitreAvant.castShadow = false;
-  vitrine.add(vitreAvant);
+  porteVitrine.add(vitreAvant, boite(0.014, 0.06, 0.03, M.laiton, -0.008, -0.175, 0.985));
+  porteVitrine.position.set(xVitrine - 0.225, 1.225, zVitrine - 0.51);
+  vitrine.add(porteVitrine);
+  const poserVitrine = (): void => {
+    porteVitrine.rotation.y = -adoucir(ouvertureVitrine) * 1.5;
+  };
   // Curiosités
   const cristal = new THREE.Mesh(new THREE.OctahedronGeometry(0.06), matiere(0x7f6fb0, 0.2, 0.1));
   cristal.position.set(xVitrine, 1.3, zVitrine - 0.3);
@@ -561,12 +932,49 @@ export function creerNiveau1(): Niveau {
   const piedGlobe = cylindre(0.03, 0.06, M.laitonSombre);
   piedGlobe.position.set(xVitrine, 0.6, zVitrine + 0.28);
   const socle = boite(0.1, 0.03, 0.1, M.boisClair, xVitrine, 0.59, zVitrine - 0.05);
-  const grandEngrenage = engrenage(0.075, 14, 0.012, M.laiton);
-  grandEngrenage.position.set(xVitrine - 0.02, 0.69, zVitrine - 0.05);
+  const grandEngrenage = formeGrandEngrenage();
+  grandEngrenage.position.set(xVitrine - 0.02, 0.672, zVitrine - 0.05);
   grandEngrenage.rotation.y = -Math.PI / 2;
+  const zoneGrand = zoneDeTouche(0.2, 0.2, 0.1);
+  grandEngrenage.add(zoneGrand);
   vitrine.add(cristal, globe, piedGlobe, socle, grandEngrenage, boite(0.42, 0.025, 1.04, M.bois, xVitrine, 0.565, zVitrine));
-  const loquet = boite(0.02, 0.05, 0.09, M.laiton, xVitrine - 0.235, 1.05, zVitrine + 0.46);
+  // Le loquet : une barrette fixée au montant, rabattue sur la porte. On la soulève.
+  const loquet = new THREE.Group();
+  const zoneLoquet = zoneDeTouche(0.1, 0.2, 0.26);
+  zoneLoquet.position.set(-0.02, 0.02, -0.06);
+  loquet.add(boite(0.014, 0.03, 0.15, M.laiton, 0, 0, -0.06), sphere(0.014, M.laitonSombre, -0.012, 0, -0.125), zoneLoquet);
+  loquet.position.set(xVitrine - 0.245, 1.05, zVitrine + 0.52);
   vitrine.add(loquet);
+  piece(
+    {
+      type: 'bascule',
+      id: 'loquet',
+      proprietaire: 'vitrine',
+      objet: loquet,
+      axe: 'x',
+      angles: [0, 1.15],
+      etat: false,
+      valeur: 0,
+      disponible: () => !vitrineOuverte,
+      surBascule: (etat, moteur) => {
+        if (!etat) return;
+        vitrineOuverte = true;
+        moteur.message('Le loquet se soulève : la porte vitrée s\'ouvre.');
+      },
+    },
+    zoneLoquet,
+  );
+  const priseGrand = piece({
+    type: 'ramassable',
+    id: 'grand-engrenage',
+    proprietaire: 'vitrine',
+    objet: grandEngrenage,
+    nom: 'Grand engrenage',
+    article: 'grand-engrenage',
+    pris: false,
+    disponible: () => ouvertureVitrine > 0.7,
+    refus: () => 'La porte vitrée est fermée par un loquet.',
+  });
   const visuelVitrine = vitrine;
   const zoneVitrine = zoneDeTouche(0.56, 1.95, 1.16);
   zoneVitrine.position.set(xVitrine, 0.98, zVitrine);
@@ -577,6 +985,11 @@ export function creerNiveau1(): Niveau {
     visuelVitrine,
     zoneVitrine,
     vue([xVitrine - 0.1, 1.0, zVitrine], 1.25, -90, 78, { azimutLibre: 45, hauteurMin: 50, hauteurMax: 95 }),
+    () => {
+      if (!vitrineOuverte) return 'Un loquet tient la porte vitrée fermée : appuie dessus pour le soulever.';
+      if (!priseGrand.pris) return 'Appuie sur le grand engrenage pour le prendre.';
+      return null;
+    },
   );
 
   // ---------- Tableau (mur est) ----------
@@ -600,7 +1013,7 @@ export function creerNiveau1(): Niveau {
     tableau,
     zoneTableau,
     vue([EST - 0.04, 1.55, zTableau], 1.0, -90, 88, { azimutLibre: 35, hauteurMin: 70, hauteurMax: 100 }),
-  );
+  ).surZoom = (moteur) => moteur.noter('oeil');
 
   // ---------- Interrupteur sans manette (mur est, près de l'entrée) ----------
   const interrupteur = new THREE.Group();
@@ -660,6 +1073,7 @@ export function creerNiveau1(): Niveau {
     article: 'manette',
     sur: 'interrupteur',
     effet: (moteur) => {
+      manetteEnPlace = true;
       levier.visible = true;
       moteur.message('La manette s\'emboîte dans l\'interrupteur. Appuie dessus pour la basculer.');
     },
@@ -668,6 +1082,7 @@ export function creerNiveau1(): Niveau {
   ombres(groupe);
   for (const sansOmbre of [plafond, vitreAvant, abatJour, ampoule, fil]) sansOmbre.castShadow = false;
   fenetre.traverse((o) => (o.castShadow = false));
+  couloir.traverse((o) => (o.castShadow = false));
 
   // ---------- Lumières ----------
   const ciel = new THREE.HemisphereLight(0x4f6488, 0x1c1612, 0.6);
@@ -691,6 +1106,25 @@ export function creerNiveau1(): Niveau {
   const cielSombre = new THREE.Color(0x4f6488);
   const cielEclaire = new THREE.Color(0x9a8a76);
 
+  // ---------- Mécanismes animés par le niveau ----------
+  const poserMecanisme = (): void => {
+    const angle = pieceManivelle.angle;
+    rouePetite.rotation.z = angle;
+    roueFixe.rotation.z = -angle + Math.PI / 10;
+    roueGrande.rotation.z = (angle * RAYON_PETIT) / RAYON_GRAND + 0.1;
+    couvercle.rotation.x = -adoucir(progression) * 1.2;
+  };
+  const lueurEteinte = new THREE.Color(0x000000);
+  const lueurAllumee = new THREE.Color(0xfff0cf);
+  const poserSortie = (): void => {
+    const a = adoucir(ouvertureSortie);
+    battant.rotation.y = a * 1.75;
+    matLueur.color.copy(lueurEteinte).lerp(lueurAllumee, a);
+    lampeSortie.intensity = 9 * a;
+  };
+  const haut = new THREE.Vector3();
+  const pieceCle = pieces.find((p) => p.id === 'cle-serrure');
+
   const niveau: Niveau = {
     numero: 1,
     titre: 'Le cabinet de curiosités',
@@ -711,6 +1145,81 @@ export function creerNiveau1(): Niveau {
       { minX: xVitrine - 0.23, maxX: EST, minZ: zVitrine - 0.55, maxZ: zVitrine + 0.55 },
     ],
     hauteurDesYeux: 1.55,
+    carnet: CARNET,
+    etapes: creerEtapes(),
+    sortie: { depart: [0, -1.05], arrivee: [0, NORD - 1.15], regard: new THREE.Vector3(0, 1.3, NORD) },
+    avancer(dt: number, moteur: Moteur) {
+      // La lune au fond de la tasse : il faut la voir de dessus, de près ou en la tenant.
+      const regard = moteur.regard();
+      if (tasse.parent !== groupe) {
+        // Tenue devant les yeux : son ouverture doit être tournée vers nous.
+        haut.set(0, 1, 0).transformDirection(tasse.matrixWorld);
+        if (haut.z > 0.62) moteur.noter('lune');
+      } else if (regard?.objet === 'tasse' && regard.hauteur < 34) {
+        moteur.noter('lune');
+      }
+      // La porte vitrée s'ouvre une fois le loquet soulevé.
+      const cibleVitrine = vitrineOuverte ? 1 : 0;
+      if (ouvertureVitrine !== cibleVitrine) {
+        ouvertureVitrine = approcher(ouvertureVitrine, cibleVitrine, dt / 0.9);
+        poserVitrine();
+        if (ouvertureVitrine === cibleVitrine) moteur.rafraichir();
+      }
+      // La manivelle entraîne les roues, qui lèvent le couvercle.
+      if (petitPose && grandPose) {
+        const avancee = Math.min(1, Math.abs(pieceManivelle.angle) / COURSE_MANIVELLE);
+        if (avancee > progression) {
+          progression = avancee;
+          if (progression >= 1) {
+            moteur.declic('fort');
+            moteur.message('Le couvercle est levé. Une clé repose dans le coffret.');
+            moteur.rafraichir();
+          }
+        }
+        poserMecanisme();
+      }
+      // La porte du fond s'ouvre sur le couloir.
+      if (sortieOuverte && ouvertureSortie < 1) {
+        ouvertureSortie = Math.min(1, ouvertureSortie + dt / 1.8);
+        poserSortie();
+      }
+    },
+    sauver: () => ({
+      manette: manetteEnPlace,
+      cadran: cadranResolu,
+      petit: petitPose,
+      grand: grandPose,
+      couvercle: Math.round(progression * 1000) / 1000,
+      vitrine: vitrineOuverte,
+      cle: clePosee,
+    }),
+    restaurer(propre) {
+      manetteEnPlace = propre.manette === true;
+      levier.visible = manetteEnPlace;
+      cadranResolu = propre.cadran === true;
+      petitPose = propre.petit === true;
+      rouePetite.visible = petitPose;
+      grandPose = propre.grand === true;
+      roueGrande.visible = grandPose;
+      progression = Math.min(1, Math.max(0, Number(propre.couvercle) || 0));
+      pieceManivelle.angle = pieceManivelle.angleCible = progression * COURSE_MANIVELLE;
+      manivelle.rotation.x = pieceManivelle.angle;
+      poserMecanisme();
+      vitrineOuverte = propre.vitrine === true;
+      ouvertureVitrine = vitrineOuverte ? 1 : 0;
+      poserVitrine();
+      clePosee = propre.cle === true;
+      cleSerrure.visible = clePosee;
+      // La porte n'est jamais enregistrée ouverte : la clé attend d'être tournée.
+      if (pieceCle?.type === 'bascule') {
+        pieceCle.etat = false;
+        pieceCle.valeur = 0;
+        cleSerrure.rotation.z = 0;
+      }
+      sortieOuverte = false;
+      ouvertureSortie = 0;
+      poserSortie();
+    },
     reglerLumiere(t: number) {
       ciel.intensity = THREE.MathUtils.lerp(0.6, 1.1, t);
       ciel.color.copy(cielSombre).lerp(cielEclaire, t);
@@ -722,6 +1231,38 @@ export function creerNiveau1(): Niveau {
   };
   niveau.reglerLumiere(0);
   return niveau;
+}
+
+/** Les étapes auxquelles le menu de test sait sauter. */
+function creerEtapes(): Etape[] {
+  const etat = (
+    sac: string[],
+    pieces: Record<string, number>,
+    lumiere: boolean,
+    carnet: string[],
+    propre: Record<string, number | boolean>,
+  ): EtatNiveau => ({ sac, pieces, lumiere, carnet, propre });
+  const manette = { 'tiroir-bureau': 1, poignee: 1, tige: 1 };
+  const lumiere = { ...manette, 'manette-interrupteur': 1 };
+  const cadran = { ...lumiere, 'anneau-1': CADRAN[0].cible, 'anneau-2': CADRAN[1].cible, 'anneau-3': CADRAN[2].cible };
+  const roues = { ...cadran, 'tiroir-coffret': 1, 'petit-engrenage': 1, loquet: 1, 'grand-engrenage': 1 };
+  const cle = { ...roues, cle: 1 };
+  const carnet = CARNET.map((e) => e.id);
+  const a = { manette: true };
+  const b = { ...a, cadran: true };
+  const c = { ...b, vitrine: true };
+  const d = { ...c, petit: true, grand: true };
+  const e = { ...d, couvercle: 1 };
+  return [
+    { id: 'debut', nom: 'Début', etat: etat([], {}, false, [], {}) },
+    { id: 'manette', nom: 'Manette assemblée', etat: etat(['manette'], manette, false, [], {}) },
+    { id: 'lumiere', nom: 'Lumière allumée', etat: etat([], lumiere, true, [], a) },
+    { id: 'cadran', nom: 'Cadran réglé', etat: etat([], cadran, true, carnet, b) },
+    { id: 'engrenages', nom: 'Engrenages dans le sac', etat: etat(['petit-engrenage', 'grand-engrenage'], roues, true, carnet, c) },
+    { id: 'mecanisme', nom: 'Engrenages posés', etat: etat([], roues, true, carnet, d) },
+    { id: 'cle', nom: 'Clé dans le sac', etat: etat(['cle'], cle, true, carnet, e) },
+    { id: 'serrure', nom: 'Clé dans la serrure', etat: etat([], cle, true, carnet, { ...e, cle: true }) },
+  ];
 }
 
 function creerLieux(): Lieu[] {

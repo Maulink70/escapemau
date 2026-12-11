@@ -57,6 +57,14 @@ La tasse et la peluche ne vont pas dans le sac (choix de Mauro du 11/12/2026) : 
 - Style visé pour la version réaliste : laiton vieilli, cornières rivetées, engrenages apparents, cadran gravé, serrure ouvragée — **en plus simple** que les images. Seuls les mécanismes des étapes 6 à 10 sont de vraies pièces mobiles.
 - Maquette : une boîte simple de la même forme, avec les mêmes faces et les mêmes mécanismes.
 
+## Tel que codé (livraison 3, 11/12/2026)
+
+- **Cadran** : six symboles par anneau, le premier sous le repère au départ. Anneau extérieur : carré, triangle, **lune**, croix, goutte, éclair. Anneau du milieu : losange, sablier, croix, carré, **étoile**, triangle. Anneau du centre : goutte, éclair, losange, **œil**, sablier, carré. Un appui fait avancer un anneau d'un cran (2, 4 et 3 appuis pour la solution) ; on peut aussi le tourner du doigt.
+- **Engrenages** : glissés sur le coffret vu de l'arrière, ils se posent d'eux-mêmes sur le bon axe (pas de choix d'axe à faire) ; vus d'un autre côté : « Fais-en le tour ».
+- **Manivelle** : un tour et demi (six appuis d'un quart de tour, ou on la tourne).
+- **Coffret** grossi de 30 % par rapport à la première maquette, pour que les symboles se lisent sur téléphone.
+- **Carnet** : quatre notes (le cadran, la lune, l'étoile, l'œil), prises automatiquement quand on voit l'élément de près.
+
 ## Indices (trois paliers par étape)
 
 À rédiger à la livraison 4 de l'étape 1.

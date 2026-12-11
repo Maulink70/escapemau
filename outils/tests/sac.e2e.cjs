@@ -116,10 +116,18 @@ async function ouvrir(navigateur, options) {
   return { p, erreurs, contexte };
 }
 
+/** Passe « Qui joue ? » (un joueur de test) puis l'accueil, à la souris ou au doigt. */
+async function entrer(p, doigt = false) {
+  const appui = (s) => (doigt ? p.tap(s) : p.click(s));
+  await p.fill('#champ-prenom', 'Test');
+  await appui('#btn-creer-joueur');
+  await appui('#btn-jouer');
+}
+
 async function scenarioOrdinateur(navigateur) {
   console.log('Ordinateur (souris) : du tiroir à la lumière');
   const { p, erreurs, contexte } = await ouvrir(navigateur, { viewport: { width: 1280, height: 720 } });
-  await p.click('#btn-jouer');
+  await entrer(p);
   let c = await centre(p, '#btn-sac');
   verifier("l'icône du sac est en bas à gauche", (await p.isVisible('#btn-sac')) && c.gauche < 40 && c.bas > 680 && c.l >= 56, JSON.stringify(c));
   verifier('sac vide : pas de pastille de nombre', !(await p.isVisible('#sac-nombre')));
@@ -136,7 +144,7 @@ async function scenarioOrdinateur(navigateur) {
   await photo(p, '01-tiroir-ouvert');
   // … un autre appui le referme, puis on le tire à la souris
   pos = await aLEcran(p, 'tiroir-bureau');
-  await p.mouse.click(pos.x - 180, pos.y + 40); // à gauche : la poignée en bois est posée à droite
+  await p.mouse.click(pos.x - 180, pos.y); // sur la façade, à gauche
   verifier('un autre appui le referme', await attendre(p, () => window.__jeu.etat().pieces['tiroir-bureau'] === 0));
   await p.waitForTimeout(300);
   pos = await aLEcran(p, 'tiroir-bureau');
@@ -267,7 +275,8 @@ async function scenarioOrdinateur(navigateur) {
   await p.waitForTimeout(500);
   verifier("un appui fait avancer l'anneau du centre d'un cran", (await etat(p)).pieces['anneau-3'] === 1, JSON.stringify((await etat(p)).pieces));
   // On attrape l'anneau extérieur par le haut et on le fait tourner d'un quart de tour
-  const r = 62;
+  const bord = await aLEcran(p, [-0.078, 0.8814, 0.196]);
+  const r = Math.hypot(bord.x - pos.x, bord.y - pos.y);
   await p.mouse.move(pos.x, pos.y - r); await p.mouse.down();
   for (let i = 1; i <= 8; i++) { const t = (i / 8) * (Math.PI / 2); await p.mouse.move(pos.x + r * Math.sin(t), pos.y - r * Math.cos(t)); }
   await p.mouse.up();
@@ -289,7 +298,7 @@ async function scenarioTablette(navigateur) {
   console.log('Tablette (doigt)');
   const { p, erreurs, contexte } = await ouvrir(navigateur, { viewport: { width: 1280, height: 800 }, hasTouch: true });
   const d = await doigts(p);
-  await p.tap('#btn-jouer');
+  await entrer(p, true);
   // Double appui sur la tige, puis un appui pour la prendre
   await p.evaluate(() => window.__jeu.allerA('C'));
   await repos(p);
@@ -374,7 +383,7 @@ async function scenarioTablette(navigateur) {
 async function scenarioPetitsEcrans(navigateur) {
   console.log('Téléphone à l\'horizontale et tablette à la verticale');
   const t = await ouvrir(navigateur, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
-  await t.p.tap('#btn-jouer');
+  await entrer(t.p, true);
   await t.p.evaluate(() => { window.__jeu.donner('poignee'); window.__jeu.donner('tige'); });
   await t.p.tap('#btn-sac');
   await t.p.waitForTimeout(500);
@@ -385,7 +394,7 @@ async function scenarioPetitsEcrans(navigateur) {
   await t.contexte.close();
 
   const v = await ouvrir(navigateur, { viewport: { width: 800, height: 1280 }, hasTouch: true });
-  await v.p.tap('#btn-jouer');
+  await entrer(v.p, true);
   await v.p.evaluate(() => { window.__jeu.donner('manette'); });
   await v.p.tap('#btn-sac');
   await v.p.waitForTimeout(500);

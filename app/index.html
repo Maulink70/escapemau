@@ -17,6 +17,7 @@
     <div id="hud" hidden>
       <button id="btn-retour" class="bouton-hud" hidden aria-label="Revenir en arrière">‹ Retour</button>
       <div id="lieu" aria-live="polite"></div>
+      <div id="chrono" aria-label="Temps de jeu">0:00</div>
       <button id="btn-menu" class="bouton-hud" aria-label="Menu">☰</button>
       <div id="message" role="status" aria-live="polite"></div>
 
@@ -35,6 +36,16 @@
         <span id="en-main-nom"></span>
         <button id="en-main-ranger" aria-label="Remettre dans le sac">×</button>
       </div>
+      <!-- Le carnet : ce qu'on a vu d'important s'y note tout seul -->
+      <button id="btn-carnet" aria-label="Ouvrir le carnet">
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M10 8h24a4 4 0 0 1 4 4v28a2 2 0 0 1-2 2H12a4 4 0 0 1-4-4V10a2 2 0 0 1 2-2z" fill="currentColor" />
+          <path d="M16 8v34" stroke="#1a1408" stroke-width="2.5" />
+          <path d="M22 17h10M22 24h10M22 31h6" stroke="#1a1408" stroke-width="2.5" stroke-linecap="round" />
+        </svg>
+        <span id="carnet-nouveau" hidden>!</span>
+      </button>
+      <div id="carnet-bulle" role="status" aria-live="polite"></div>
       <!-- Objet du décor tenu devant les yeux -->
       <div id="examen-actions" hidden>
         <button id="btn-examen" class="bouton-principal"></button>
@@ -59,23 +70,80 @@
     </div>
     <img id="fantome" alt="" hidden draggable="false" />
 
-    <div id="accueil" class="ecran">
+    <div id="carnet" class="ecran" hidden>
+      <div class="carte-accueil carte-carnet">
+        <div class="sac-titre">
+          <h2>Carnet</h2>
+          <button id="carnet-fermer" aria-label="Fermer le carnet">×</button>
+        </div>
+        <p id="carnet-vide" class="note">Rien de noté pour l'instant. Ce que tu remarques d'important s'inscrit ici tout seul.</p>
+        <div id="carnet-liste"></div>
+      </div>
+    </div>
+
+    <!-- Noir qui monte à la fin de la scène de fin -->
+    <div id="fondu"></div>
+
+    <div id="joueurs" class="ecran" hidden>
       <div class="carte-accueil">
         <h1>EscapeMau</h1>
-        <p class="sous-titre">Niveau 1 — Le cabinet de curiosités</p>
+        <p class="sous-titre">Qui joue ?</p>
+        <div id="liste-joueurs"></div>
+        <form id="form-joueur" autocomplete="off">
+          <input id="champ-prenom" type="text" maxlength="16" placeholder="Ton prénom" aria-label="Ton prénom" enterkeyhint="go" />
+          <button id="btn-creer-joueur" class="bouton-principal" type="submit">C'est parti</button>
+        </form>
+        <p class="note">Chaque joueur garde sa propre progression sur cet appareil.</p>
+        <p id="version-joueurs" class="version"></p>
+      </div>
+    </div>
+
+    <div id="accueil" class="ecran" hidden>
+      <div class="carte-accueil">
+        <h1>EscapeMau</h1>
+        <p class="sous-titre" id="accueil-niveau">Niveau 1</p>
         <button id="btn-jouer" class="bouton-principal">Jouer</button>
+        <button id="btn-niveaux" class="bouton-secondaire">Niveaux</button>
         <button id="btn-maj" class="bouton-secondaire" hidden>Nouvelle version disponible — Mettre à jour</button>
-        <p class="note">Maquette en formes simples : on règle d'abord les gestes et le sac.</p>
+        <p class="note">
+          Joueur : <strong id="accueil-joueur"></strong> ·
+          <button id="btn-changer-joueur" class="lien">Changer de joueur</button>
+        </p>
         <p id="version" class="version"></p>
+      </div>
+    </div>
+
+    <div id="niveaux" class="ecran" hidden>
+      <div class="carte-accueil">
+        <h2>Niveaux</h2>
+        <div id="liste-niveaux"></div>
+        <button id="btn-niveaux-retour" class="bouton-secondaire">Retour</button>
       </div>
     </div>
 
     <div id="pause" class="ecran" hidden>
       <div class="carte-accueil">
         <h2>Pause</h2>
+        <p id="pause-temps" class="sous-titre"></p>
         <button id="btn-reprendre" class="bouton-principal">Reprendre</button>
+        <button id="btn-recommencer" class="bouton-secondaire">Recommencer le niveau</button>
         <button id="btn-accueil" class="bouton-secondaire">Retour à l'accueil</button>
         <p id="version-pause" class="version"></p>
+      </div>
+    </div>
+
+    <div id="fin" class="ecran" hidden>
+      <div class="carte-accueil">
+        <p class="sous-titre" id="fin-niveau">Niveau 1 terminé</p>
+        <h2>La porte est ouverte !</h2>
+        <div class="resultats">
+          <div><span>Temps</span><strong id="fin-temps"></strong></div>
+          <div><span>Indices</span><strong id="fin-indices"></strong></div>
+        </div>
+        <p id="fin-record" class="note"></p>
+        <p id="fin-suite" class="note"></p>
+        <button id="btn-fin-niveaux" class="bouton-principal">Voir les niveaux</button>
+        <button id="btn-fin-rejouer" class="bouton-secondaire">Rejouer ce niveau</button>
       </div>
     </div>
 

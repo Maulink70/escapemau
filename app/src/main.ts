@@ -12,6 +12,9 @@ const jeu = new Jeu(canvas, creerNiveau1, {
   mode: (mode, objet) => ui.mode(mode, objet),
   sac: (etat) => ui.sac(etat),
   examen: (etat) => ui.examen(etat),
+  carnet: (entrees, nouvelle) => ui.carnet(entrees, nouvelle),
+  changement: () => ui.changement(),
+  fin: (resultat) => ui.fin(resultat),
 });
 
 // Nouvelle version : jamais de rechargement en pleine partie, un bouton à l'accueil.

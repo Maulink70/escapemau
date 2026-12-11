@@ -85,6 +85,9 @@ async function ouvrir(navigateur, options) {
 async function scenarioOrdinateur(navigateur) {
   console.log('Ordinateur (souris)');
   const { p, erreurs, contexte } = await ouvrir(navigateur, { viewport: { width: 1280, height: 720 } });
+  verifier('premier lancement : « Qui joue ? », avec la version', (await p.isVisible('#joueurs')) && !(await p.isVisible('#btn-jouer')) && /Version \w+/.test(await p.textContent('#version-joueurs')));
+  await p.fill('#champ-prenom', 'Test');
+  await p.click('#btn-creer-joueur');
   verifier("l'accueil est affiché, la version aussi", (await p.isVisible('#btn-jouer')) && /Version \w+/.test(await p.textContent('#version')));
   await p.click('#btn-jouer');
   verifier('le menu de test est ouvert (?test)', await p.isVisible('#menu-test'));
@@ -228,6 +231,8 @@ async function scenarioTelephone(navigateur) {
   console.log('Téléphone (doigt)');
   const { p, erreurs, contexte } = await ouvrir(navigateur, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
   verifier("à l'horizontale, pas d'écran « tourne ton téléphone »", !(await p.isVisible('#paysage')));
+  await p.fill('#champ-prenom', 'Test');
+  await p.tap('#btn-creer-joueur');
   await p.tap('#btn-jouer');
   await p.tap('#test-fermer');
   let pos = await tournerVers(p, 'D');

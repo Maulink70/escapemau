@@ -30,17 +30,19 @@ escapemau/
 ├── package.json       ← dépendances ; `npm run build` = vérif. TypeScript + compilation ; `npm test`
 ├── vite.config.ts     ← Vite (racine app/, sortie dist/), manifeste PWA, service worker, numéro de version
 ├── app/               ← le jeu (application web installable) : index.html, public/ (icônes), src/
-│   └── src/           ← main.ts, style.css,
-│                        moteur/ : jeu.ts (rendu, caméra, déplacement, zoom, halo, finesse, pièces manipulables, sac),
+│   └── src/           ← main.ts, style.css, sauvegarde.ts (joueurs de l'appareil, progression et partie en cours de chacun),
+│                        moteur/ : jeu.ts (rendu, caméra, déplacement, zoom, halo, finesse, pièces manipulables, sac,
+│                                  carnet, temps de jeu, reprise d'une partie, scène de fin),
 │                                  chemin.ts (marche libre : où l'on peut se tenir, trajet qui contourne les meubles),
 │                                  examen.ts (objet tenu « en lévitation » devant les yeux, vignettes du sac),
 │                                  entrees.ts (doigt et souris), formes.ts (formes simples, matières, symboles) ;
-│                        niveaux/ : types.ts (Niveau, Lieu, sol et obstacles, ObjetInteractif, pièces, articles, assemblages, utilisations),
-│                                   niveau1.ts (décor, lieux, objets, lumières, pièces, objets du sac) ;
-│                        interface/ : interface.ts (accueil, pause, retour, messages, menu de test),
+│                        niveaux/ : types.ts (Niveau, Lieu, sol et obstacles, ObjetInteractif, pièces, articles, assemblages, utilisations,
+│                                   carnet, état sauvegardé, étapes du menu de test, sortie),
+│                                   niveau1.ts (décor, lieux, objets, lumières, pièces, objets du sac, énigme du coffret, porte du fond) ;
+│                        interface/ : interface.ts (choix du joueur, accueil, niveaux, pause, carnet, fin de niveau, messages, menu de test),
 │                                     sac.ts (sac ouvert en grand, glisser-déposer, objet en main)
 ├── modeles/           ← (étape 2) objets 3D : sources Blender (.blend) et exports (.glb), un dossier par niveau
-├── outils/            ← tests/socle.e2e.cjs et tests/sac.e2e.cjs (tests de bout en bout dans le navigateur de la session)
+├── outils/            ← tests/socle.e2e.cjs, tests/sac.e2e.cjs et tests/niveau.e2e.cjs (tests de bout en bout dans le navigateur de la session)
 └── docs/              ← schémas des niveaux validés par Mauro (niveau-1.md + plan), references/ (images de style)
 ```
 
@@ -124,10 +126,12 @@ Un jeu d'escape room en 3D, **par niveaux** : finir un niveau débloque le suiva
 ## 5. Comment tester
 
 - `npm run build` (vérification TypeScript + compilation dans `dist/`).
-- `npm test` : lance `outils/tests/socle.e2e.cjs` puis `outils/tests/sac.e2e.cjs`. Chacun démarre lui-même `vite preview` (port 4173) et joue dans le navigateur Playwright de la session. Socle : ordinateur à la souris, téléphone en paysage au doigt, relance hors ligne. Sac : du tiroir à la lumière à la souris, puis au doigt sur tablette (double appui, pincement, tiroir tiré, assemblage, objet en main), téléphone et tablette à la verticale. `node outils/tests/<test>.e2e.cjs <url> <dossier de captures>` pour viser un serveur déjà lancé. Durée : une dizaine de minutes en tout (la 3D est calculée sans carte graphique).
-- Les tests pilotent le jeu par `window.__jeu` (`etat()`, `aLEcran(id ou [x, y, z])`, `allerA`, `allerAuPoint(x, z)`, `zoomerSur`, `allumer`, `recommencer`, `listeObjets`, `listeLieux`, `listePieces`, `listeArticles`, `actionner(idPiece)`, `donner(idArticle)`). `etat()` donne aussi `lieu` (identifiant du lieu marqué où l'on se tient, `null` ailleurs), `position` [x, z], `camera`, `examen`, `sac`, `enMain`, `sacOuvert`, `pieces` (valeur de chaque pièce : ouverture d'un tiroir, cran d'un anneau, état d'une bascule) et `halos`.
+- `npm test` : lance `outils/tests/socle.e2e.cjs`, `outils/tests/sac.e2e.cjs` puis `outils/tests/niveau.e2e.cjs`. Chacun démarre lui-même `vite preview` (port 4173, qui doit être libre) et joue dans le navigateur Playwright de la session. Socle : ordinateur à la souris, téléphone en paysage au doigt, relance hors ligne. Sac : du tiroir à la lumière à la souris, puis au doigt sur tablette (double appui, pincement, tiroir tiré, assemblage, objet en main), téléphone et tablette à la verticale. Niveau : le niveau 1 joué du début à la fin à la souris (carnet, cadran, engrenages, manivelle, clé, scène de fin), sauvegarde et reprise après rechargement, écran des niveaux, rejouer, second joueur, étapes du menu de test, tablette et téléphone au doigt. `node outils/tests/<test>.e2e.cjs <url> <dossier de captures>` pour viser un serveur déjà lancé. Durée : une vingtaine de minutes en tout (la 3D est calculée sans carte graphique).
+- Chaque test commence par créer un joueur sur l'écran « Qui joue ? » (`#champ-prenom`, `#btn-creer-joueur`), puis `#btn-jouer`.
+- Les tests pilotent le jeu par `window.__jeu` (`etat()`, `aLEcran(id ou [x, y, z])`, `allerA`, `allerAuPoint(x, z)`, `zoomerSur`, `revenir`, `allumer`, `recommencer`, `lancer(partie ou null)`, `partie()`, `sauterA(idEtape)`, `listeEtapes`, `listeObjets`, `listeLieux`, `listePieces`, `listeArticles`, `actionner(idPiece)`, `donner(idArticle)`). `etat()` donne aussi `lieu` (identifiant du lieu marqué où l'on se tient, `null` ailleurs), `position` [x, z], `camera`, `examen`, `sac`, `enMain`, `sacOuvert`, `pieces` (valeur de chaque pièce : ouverture d'un tiroir, cran d'un anneau, état d'une bascule), `halos`, `carnet` (identifiants des notes), `propre` (avancée de l'énigme : `manette`, `cadran`, `petit`, `grand`, `couvercle`, `vitrine`, `cle`), `temps`, `chrono` et `fini`.
+- `aLEcran(idPiece)` donne le milieu de la pièce, sauf pour un tiroir : sa façade (son milieu est caché dans le meuble). Une pièce ne se touche pas à travers une surface pleine du décor (un couvercle, un plateau) ; une vitre laisse passer l'appui et la pièce répond par son refus (« La porte vitrée est fermée par un loquet. »).
 - **Gestes au doigt dans les tests** : le navigateur de la session met plus d'une demi-seconde à répondre à chaque commande tactile. Un appui ou un double appui doit donc partir **d'un bloc** (`Promise.all` des commandes `Input.dispatchTouchEvent`, comme le fait `touchscreen.tap`), sinon il dure trop longtemps pour être reconnu par le jeu.
-- **Menu de test caché** : ajouter `?test` à l'adresse, ou 5 appuis rapides sur le numéro de version de l'accueil (mémorisé sur l'appareil). Un panneau « Menu de test » s'affiche alors dans le jeu (`?test=0` ou « Quitter le mode test » l'enlève) : allumer / éteindre, aller à un lieu, zoomer sur un objet, mettre un objet dans le sac, recommencer, images par seconde.
+- **Menu de test caché** : ajouter `?test` à l'adresse, ou 5 appuis rapides sur le numéro de version (écran « Qui joue ? », accueil ou pause ; mémorisé sur l'appareil). Un panneau « Menu de test » s'affiche alors dans le jeu (`?test=0` ou « Quitter le mode test » l'enlève) : **sauter à une étape** du niveau (début, manette assemblée, lumière, cadran résolu, deux engrenages dans le sac, engrenages posés, clé dans le sac, clé dans la serrure), allumer / éteindre, aller à un lieu, zoomer sur un objet, mettre un objet dans le sac, recommencer, images par seconde.
 - Chromium préinstallé, WebGL 2 en rendu logiciel (`--enable-unsafe-swiftshader`) : lent (10 à 17 images par seconde) mais fidèle ; la fluidité réelle se juge sur les appareils de Mauro.
 - Mauro teste ensuite chaque lot mis en ligne sur sa tablette, son téléphone et son PC, et fait son retour.
 
@@ -207,7 +211,18 @@ Contenu à définir avec Mauro.
   - À l'arrivée sur un point du sol, le regard garde sa direction mais se relève s'il plongeait vers le sol.
   - Réglage trouvé aux tests : à 1,6 m de portée, le coffret et le tiroir s'allumaient ensemble au milieu de la pièce ; ramené à 1,4 m.
   - Tests : vérifications de marche libre ajoutées à `socle.e2e.cjs` (sol à la souris et au doigt, contournement de la table, point dans un meuble ou un mur, fenêtre, table accessible dans le noir) ; `npm test` = socle 40 sur 40 + sac 56 sur 56. Le double appui au doigt du test téléphone part désormais d'un bloc, comme dans le test du sac (il avait échoué une fois par lenteur du navigateur de la session).
-- **Prochaine action** : livraison 3 (niveau 1 complet : coffret, clé, porte, sauvegarde, joueurs, carnet, scène de fin), puis une seule mise en ligne avec la marche libre.
+- **Livraison 3 (niveau 1 complet) codée et testée le 11/12/2026** (go de Mauro : « toute la livraison 3 », puis une seule mise en ligne avec la marche libre) :
+  - **Énigme du coffret** (grossi de 30 % pour que le cadran se lise) : trois anneaux de six symboles gravés chacun ; un appui = un cran, ou on les tourne du doigt ; la lune (anneau extérieur), l'étoile (anneau du milieu) et l'œil (anneau du centre) n'existent chacun que sur un seul anneau ; les trois sous le repère → « Clic ! », le petit tiroir du côté droit se libère (verrouillé avant) → **petit engrenage**. **Vitrine** : loquet à soulever, la porte vitrée s'ouvre → **grand engrenage** (pas avant). **Arrière du coffret** : chaque engrenage glissé sur le coffret se pose tout seul sur son axe, à condition de regarder le coffret par l'arrière (« Fais-en le tour » sinon). **Manivelle** (côté gauche) : six appuis, ou on la tourne ; elle tourne dans le vide tant qu'il manque une roue ; les roues tournent, le couvercle se lève → **clé**. **Porte du fond** : la clé glissée sur la serrure, un appui la tourne.
+  - **Scène de fin** : on se place devant la porte, elle s'ouvre sur un couloir éclairé, on avance au travers, fondu, puis écran « Niveau 1 terminé » (temps, indices utilisés, meilleur temps, niveau 2 débloqué « il arrive bientôt »).
+  - **Carnet** (bouton en bas à droite) : le cadran, la lune (tasse penchée en main, ou vue de dessus de près), l'étoile (peluche vue de près ou prise) et l'œil (tableau vu de près) s'y notent tout seuls, avec le dessin du symbole ; bulle « Noté dans le carnet : … » et pastille « ! ».
+  - **Joueurs** : écran « Qui joue ? » au premier lancement (prénom), puis accueil direct s'il n'y a qu'un joueur ; « Changer de joueur », ajout, suppression en deux appuis ; chaque joueur a sa progression. **Sauvegarde automatique** sur l'appareil (`localStorage`, clé `escapemau-sauvegarde-v1`) : après chaque action, toutes les 5 secondes et à la mise en arrière-plan ; « Continuer (temps) » reprend au même endroit avec le sac, les tiroirs, le cadran, la lumière et le carnet.
+  - **Écran des niveaux** : niveau 1 avec meilleur temps et indices, niveau 2 sous cadenas jusqu'à la fin du 1 ; « Rejouer » repart de zéro sans perdre le meilleur temps. **Chronomètre discret** en haut à droite, arrêté pendant la pause. Pause : temps de jeu, « Recommencer le niveau » en deux appuis, « Retour à l'accueil ».
+  - Technique : le niveau sait dire et reprendre son état (`sauver` / `restaurer`, `EtatNiveau`), le moteur compose une `Partie` (état + position + regard + temps + indices) ; les étapes du menu de test sont des états auxquels on saute ; vue rapprochée d'un objet allongé : `glissement` décale la vue vers le bout par lequel on le regarde (le tiroir du coffret sortait de l'image).
+  - Défauts trouvés et corrigés pendant les tests : cadran trop petit ; tiroir du coffret hors de l'image vu de côté ; petit engrenage caché derrière la façade de son tiroir (il est maintenant debout) ; la lune n'était jamais notée quand on penchait la tasse tenue en main ; après la fin, la pièce restait sur le couloir derrière les menus.
+  - Pas encore (livraison 4) : indices à trois paliers (le compteur affiche 0), sons, apprentissage des gestes, réglage de qualité dans la pause.
+  - Tests : `npm run build` ; `npm test` = socle 41 sur 41 + sac 56 sur 56 + niveau 65 sur 65.
+  - Mise en ligne avec la marche libre, en une seule fusion dans `main` (4e déploiement du jour pour ce projet).
+- **Prochaine action** : retour de Mauro sur la livraison 3 (tablette, téléphone, PC), puis livraison 4 (indices, sons, apprentissage des gestes, réglage de qualité).
 
 ## 11. Problèmes connus
 

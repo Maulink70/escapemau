@@ -291,7 +291,8 @@ body {
   color: var(--laiton);
 }
 
-#sac-fermer {
+#sac-fermer,
+#carnet-fermer {
   width: 56px;
   height: 56px;
   font-size: 34px;
@@ -395,7 +396,147 @@ body {
   }
 }
 
-/* ---------- Écrans (accueil, pause) ---------- */
+/* ---------- Chronomètre, carnet ---------- */
+
+#chrono {
+  position: absolute;
+  top: max(26px, calc(env(safe-area-inset-top) + 14px));
+  right: calc(max(12px, env(safe-area-inset-right)) + 62px);
+  font: 15px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--texte-doux);
+  text-shadow: 0 1px 3px #000;
+  opacity: 0.85;
+}
+
+#btn-carnet {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  width: 60px;
+  height: 60px;
+  padding: 11px;
+  pointer-events: auto;
+  color: var(--laiton);
+  background: var(--carte);
+  border: 2px solid var(--bord);
+  border-radius: 16px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+}
+
+#btn-carnet:active {
+  background: #2a2318;
+}
+
+#btn-carnet svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#carnet-nouveau {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 26px;
+  height: 26px;
+  font: bold 16px/26px system-ui, sans-serif;
+  text-align: center;
+  color: #1a1408;
+  background: var(--laiton);
+  border-radius: 13px;
+  animation: recu 0.55s ease-out;
+}
+
+#carnet-bulle {
+  position: absolute;
+  right: calc(max(12px, env(safe-area-inset-right)) + 70px);
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 10px);
+  max-width: min(60vw, 340px);
+  padding: 9px 14px;
+  font-size: 16px;
+  color: var(--laiton);
+  background: var(--carte);
+  border: 1px solid var(--laiton-sombre);
+  border-radius: 12px;
+  opacity: 0;
+  transform: translateX(10px);
+  transition: opacity 0.35s, transform 0.35s;
+}
+
+#carnet-bulle.visible {
+  opacity: 1;
+  transform: none;
+}
+
+.carte-carnet {
+  width: min(94vw, 560px);
+  text-align: left;
+}
+
+.carte-carnet h2 {
+  margin: 0;
+}
+
+#carnet-liste .entree {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid var(--bord);
+}
+
+#carnet-liste img,
+#carnet-liste .sans-image {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  padding: 6px;
+  background: #15110b;
+  border: 1px solid var(--bord);
+  border-radius: 10px;
+}
+
+#carnet-liste .sans-image {
+  font-size: 30px;
+  line-height: 50px;
+  text-align: center;
+  color: var(--texte-doux);
+}
+
+#carnet-liste strong {
+  font-weight: normal;
+  font-size: 18px;
+  color: var(--laiton);
+}
+
+#carnet-liste p {
+  margin: 4px 0 0;
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+/* Scène de fin : plus de boutons, puis le noir monte. */
+#hud.cinema > :not(#message) {
+  display: none !important;
+}
+
+#fondu {
+  position: fixed;
+  inset: 0;
+  background: #0b0906;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s;
+}
+
+body.scene-de-fin #fondu {
+  opacity: 0.82;
+  transition: opacity 2s ease-in 3.4s;
+}
+
+/* ---------- Écrans (joueurs, accueil, niveaux, pause, fin) ---------- */
 
 .ecran {
   position: fixed;
@@ -482,6 +623,146 @@ body {
   font-family: system-ui, sans-serif;
   font-size: 12.5px;
   color: #7d735f;
+}
+
+#form-joueur {
+  margin-top: 12px;
+}
+
+#champ-prenom {
+  width: 100%;
+  min-height: 54px;
+  padding: 10px 16px;
+  font: inherit;
+  font-size: 20px;
+  text-align: center;
+  color: var(--texte);
+  background: #15110b;
+  border: 1px solid var(--bord);
+  border-radius: 14px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#champ-prenom:focus {
+  outline: 2px solid var(--laiton-sombre);
+}
+
+.joueur {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.joueur-nom {
+  flex: 1;
+  min-height: 58px;
+  padding: 8px 16px;
+  font: inherit;
+  text-align: left;
+  color: #1a1408;
+  background: var(--laiton);
+  border: 1px solid var(--laiton);
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.joueur-nom strong {
+  display: block;
+  font-weight: normal;
+  font-size: 21px;
+}
+
+.joueur-nom small {
+  font: 13.5px system-ui, sans-serif;
+  color: #4a3a14;
+}
+
+.joueur-suppr {
+  flex: none;
+  min-width: 48px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 20px;
+  color: var(--texte-doux);
+  background: transparent;
+  border: 1px solid var(--bord);
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.joueur-suppr.confirme,
+.bouton-secondaire.confirme {
+  font-size: 16px;
+  color: #ffd9c9;
+  border-color: #a5523a;
+  background: rgba(150, 60, 40, 0.25);
+}
+
+.lien {
+  padding: 6px 2px;
+  font: inherit;
+  color: var(--laiton);
+  background: none;
+  border: none;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.niveau {
+  margin-top: 12px;
+  padding: 14px 16px;
+  text-align: left;
+  border: 1px solid var(--bord);
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.niveau.ferme {
+  opacity: 0.6;
+}
+
+.niveau strong {
+  display: block;
+  font-weight: normal;
+  font-size: 19px;
+  color: var(--laiton);
+}
+
+.niveau small {
+  display: block;
+  margin-top: 4px;
+  font: 14.5px/1.35 system-ui, sans-serif;
+  color: var(--texte-doux);
+}
+
+.resultats {
+  display: flex;
+  gap: 12px;
+  margin: 6px 0 4px;
+}
+
+.resultats > div {
+  flex: 1;
+  padding: 12px 8px;
+  border: 1px solid var(--bord);
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.resultats span {
+  display: block;
+  font: 14px system-ui, sans-serif;
+  color: var(--texte-doux);
+}
+
+.resultats strong {
+  display: block;
+  margin-top: 4px;
+  font-weight: normal;
+  font-size: 30px;
+  font-variant-numeric: tabular-nums;
+  color: var(--laiton);
 }
 
 /* ---------- Menu de test ---------- */
@@ -604,7 +885,8 @@ body {
   .sac-titre h2 {
     font-size: 22px;
   }
-  #sac-fermer {
+  #sac-fermer,
+  #carnet-fermer {
     width: 46px;
     height: 46px;
     font-size: 28px;
