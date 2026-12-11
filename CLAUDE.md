@@ -1,0 +1,170 @@
+# CLAUDE.md — EscapeMau
+
+## 1. Règles de travail avec Mauro (à respecter en permanence)
+
+- **Toujours et uniquement répondre en français**, du premier au dernier message, même pour une courte phrase entre deux outils, même après un changement de modèle. Si un message part en anglais, reprendre immédiatement en français.
+- **Rien n'est modifié, commité, poussé ni déployé sans le « go » explicite de Mauro.**
+- Les questions à Mauro se posent **sous forme de formulaire** (cases à cocher, avec « Autre » libre) : c'est plus simple à gérer pour lui.
+- Chaque action que Mauro doit faire lui-même s'explique **clic par clic**. Il travaille sur un **PC Windows** et un **smartphone / une tablette Android**.
+- **Tester avant d'annoncer** : une fonction n'est « faite » qu'après vérification (compilation, tests, contrôle dans le navigateur Playwright de la session, ordinateur et téléphone). La fluidité réelle se juge sur les appareils de Mauro : le navigateur de la session calcule la 3D sans carte graphique.
+- Avant d'affirmer qu'un accès fonctionne ou non, le vérifier soi-même (curl, connecteur, lecture du dépôt).
+- Secrets (clés API) : **jamais** dans le chat ni dans GitHub. Le jeu n'en a besoin d'aucun.
+- **Aucune génération payante** (images, sons, vidéos par kie.ai ou autre) sans l'accord de Mauro sur le coût, avant chaque génération.
+- **Vercel ne sert qu'aux vraies mises en production** (règle de Mauro du 29/11/2026, valable pour tous ses projets) :
+  - tous les essais se font **en local** dans la session (compilation, tests, navigateur Playwright) ; on ne met pas en ligne pour « voir si ça marche » ;
+  - les **branches de travail ne déploient jamais** : `vercel.json` → `git.deploymentEnabled` avec `ccr-*` et `claude/*` à `false` ;
+  - **un lot terminé et testé = une seule fusion dans `main` = un seul déploiement** ; les retouches se regroupent, y compris pendant un diagnostic avec Mauro ;
+  - avant de fusionner, compter les déploiements du jour (`list_deployments`) : **au-delà de 10 dans la journée pour un projet, s'arrêter et demander à Mauro** ; la limite de 100 par jour vaut pour tous les projets ensemble et bloque toute mise en ligne pendant 24 heures.
+- Pour vérifier une mise en ligne : lire `list_deployments` (état READY, commit) et faire **un seul** contrôle du site. Pas de boucle de requêtes sur l'adresse de production (page « Vercel Security Checkpoint » sinon).
+- Mettre à jour la section **« État du projet »** de ce fichier avant chaque push, et regrouper les pushes.
+- Une session Claude Code par étape du cahier des charges, pas une par retouche.
+- **Jeu original** : EscapeMau s'inspire du genre « boîtes à mécanismes » sans reprendre le nom, les objets, les énigmes, les niveaux ni l'aspect d'un jeu existant.
+
+## 2. Structure du dépôt
+
+Prévue (créée au fil de l'étape 1) :
+
+```
+escapemau/
+├── CLAUDE.md          ← ce fichier
+├── README.md          ← présentation courte pour Mauro
+├── vercel.json        ← les branches de travail ne déploient pas
+├── package.json       ← dépendances ; `npm run build` = vérif. TypeScript + compilation
+├── app/               ← le jeu (application web installable) : index.html, public/ (icônes, sons), src/
+│   └── src/           ← moteur (caméra, déplacement, zoom, halo, manipulation, sac, sauvegarde, sons),
+│                        niveaux/ (un dossier par niveau : décor, objets, étapes, indices), ecrans/
+├── modeles/           ← objets 3D : sources Blender (.blend) et exports (.glb), un dossier par niveau
+├── outils/            ← scripts : tests, captures Playwright
+└── docs/              ← schémas des niveaux validés par Mauro
+```
+
+## 3. Cahier des charges validé (11/12/2026)
+
+### 3.1 Objectif
+Un jeu d'escape room en 3D, **par niveaux** : finir un niveau débloque le suivant. On trouve des objets, on les assemble entre eux, et ils actionnent des mécanismes (engrenages, tiroirs, serrures, gadgets) qui ouvrent des portes. Style : objets et boîtes à mécanismes qu'on manipule.
+
+### 3.2 Appareils et forme
+- Jeu web installable (**PWA**) : tablette et téléphone Android (au doigt), PC Windows (à la souris). Un seul code.
+- **Téléphone en paysage** : sur téléphone, le jeu demande de tourner l'appareil à l'horizontale.
+- **Jouable sans Internet** après une première ouverture avec connexion.
+- Interface **entièrement en français**.
+- Pour Mauro et ses proches : une adresse à donner, **sans compte**.
+- Nom provisoire : **EscapeMau** (le vrai nom sera choisi quand l'histoire se précisera, au niveau 3).
+
+### 3.3 Gestes
+
+| Action | Au doigt | À la souris |
+|---|---|---|
+| Regarder autour de soi (360°) | glisser | cliquer-glisser |
+| Se déplacer | toucher l'endroit où aller | cliquer |
+| Zoomer sur un objet ou un groupe d'objets | double appui | double clic |
+| Manipuler (tiroir, manivelle, cadran) | glisser sur la pièce | cliquer-glisser |
+| Revenir en arrière | bouton retour | bouton retour ou Échap |
+
+- **Halo** : quand on s'approche d'un objet avec lequel on peut interagir, il se met légèrement en surbrillance, avec un halo autour de lui.
+- **Vibration** brève du téléphone ou de la tablette quand un mécanisme s'enclenche (sans effet sur PC).
+
+### 3.4 Le sac
+- Une **petite icône de sac en bas à gauche** ; un appui **l'ouvre en grand**.
+- Tout objet ramassé va dans le sac et peut être récupéré plus tard.
+- Un objet du sac s'examine en 3D, sous tous les angles.
+- Dans le sac ouvert, **glisser un objet sur un autre les assemble** : on voit alors le **nouvel objet recomposé, en 3D, manipulable** comme les autres.
+- Un objet (simple ou assemblé) s'utilise sur un élément du décor en le faisant glisser dessus ; il peut ainsi agir sur d'autres objets ou mécanismes du jeu.
+
+### 3.5 Niveau 1 — le cabinet de curiosités
+- Ambiance : **cabinet de curiosités mystérieux** (vieux manoir, objets étranges, symboles gravés, pénombre).
+- Durée visée : **10 à 15 minutes**, accessible ; la difficulté monte aux niveaux suivants.
+- Déroulé (le schéma détaillé est à faire valider par Mauro avant de coder, puis à déposer dans `docs/`) :
+  1. On entre dans une **pièce en pénombre** : une faible lueur laisse deviner les meubles et une table au centre.
+  2. **L'interrupteur** est au mur mais ne peut pas servir tel quel : petite énigme, il faut d'abord trouver un objet dans la pièce et le poser dessus (apprend le sac et l'assemblage).
+  3. L'interrupteur **allume le spot** qui éclaire la table au centre de la pièce ; on peut alors s'y rendre.
+  4. Sur la table, un **coffret à secrets à plusieurs faces** (bois et laiton) : quatre ou cinq étapes (cadran à symboles, tiroir caché, engrenage à remettre, manivelle…).
+  5. Le coffret cache **la clé** qui ouvre la porte : niveau 2 débloqué.
+
+### 3.6 Autres éléments du jeu
+- **Écrans** : choix du joueur, accueil (Jouer / Continuer, niveaux avec cadenas), jeu, sac, carnet, pause (son, qualité, recommencer le niveau), fin de niveau.
+- **Indices progressifs sur demande** : un bouton, trois paliers par étape (piste vague, piste précise, solution).
+- **Carnet des indices vus** : symboles, lettres et documents déjà examinés, relisibles à tout moment.
+- **Apprentissage des gestes** : dans la première minute, de petites animations montrent chaque geste au bon moment.
+- **Énigmes lisibles par tous** (règle de conception pour tous les niveaux) : aucune énigme ne repose uniquement sur une couleur ou uniquement sur un son ; il y a toujours une forme ou un signe en plus.
+- **Son** : bruitages des mécanismes + fond d'ambiance discret ; bouton pour couper.
+- **Histoire** : volontairement floue aux niveaux 1 et 2 ; le scénario se précise et commence au niveau 3.
+- **Sauvegarde sur l'appareil**, automatique (niveau atteint, sac, étapes résolues) ; pas de synchronisation entre appareils.
+- **Plusieurs joueurs par appareil** : on choisit son prénom au lancement, chacun a sa progression.
+- **Temps et indices par niveau** : affichés en fin de niveau et gardés dans l'écran des niveaux ; chronomètre discret pendant le jeu.
+- **Rejouer un niveau terminé** depuis l'écran des niveaux, sans perdre l'accès aux suivants.
+- **Scène de fin de niveau** : la clé tourne, la porte s'ouvre, la caméra avance.
+- **Réglage de qualité** Basse / Moyenne / Haute, en plus de l'adaptation automatique à l'appareil.
+- **Menu de test caché** (pour Mauro et Claude) : sauter directement à une étape d'un niveau.
+
+## 4. Technique
+
+- **Three.js** (3D dans le navigateur), **Vite + TypeScript**, PWA (`vite-plugin-pwa` : manifeste, service worker, hors ligne). **Aucun serveur**, aucune clé.
+- Sauvegarde dans le stockage du navigateur (par joueur).
+- Sons : Web Audio (bruitages courts + boucle d'ambiance).
+- Objets 3D au format **glTF binaire (`.glb`)**, exportés de Blender, rangés dans `modeles/`.
+- Chaque niveau est décrit à part (décor, points où l'on peut se rendre, objets, étapes, indices), pour qu'ajouter un niveau ne touche pas au moteur.
+- La maquette de l'étape 1 est faite de **formes simples** (cubes, cylindres, couleurs unies) ; chaque objet de la maquette doit pouvoir être remplacé plus tard par son `.glb` sans changer l'énigme.
+- Finesse de l'image adaptée à l'appareil (résolution, ombres), avec réglage manuel.
+
+### Blender (étape 2)
+- Les beaux objets se font dans **Blender sur le PC de Mauro**, dans une **session Claude Code locale** (extension « MCP for Blender », pilotée depuis la tablette par Remote Control) : même montage que pour Maison 3D.
+- La session locale travaille dans une copie du dépôt sur le PC et pousse les `.blend` et les `.glb` dans `modeles/` ; la session cloud les intègre au jeu.
+- Une session cloud ne voit pas le Blender ouvert sur le PC : ne pas chercher à piloter Blender depuis le cloud.
+- Chaque pièce mobile (tiroir, couvercle, engrenage, manivelle) est un objet séparé, nommé, avec son origine sur son axe de mouvement ; les mouvements sont joués par le jeu.
+- **Style visé pour le coffret** (quatre images de référence envoyées par Mauro le 11/12/2026, faites par lui avec un générateur d'images) : coffre en laiton vieilli, cornières rivetées aux angles, engrenages apparents, cadrans gravés de symboles, serrure ouvragée, manivelle, petits tiroirs, posé sur une table en vieux bois sous une lampe chaude. Consigne de Mauro : **dans ce style, mais en plus simple** (ses images ont trop de détails). Règle retenue : seuls les mécanismes qui servent à une énigme sont de vraies pièces 3D mobiles ; les gravures, rayures et petits ornements passent par les textures ; pas de mécanisme décoratif qui ait l'air manipulable.
+
+## 5. Comment tester
+
+- `npm run build` (vérification TypeScript + compilation) et les tests du dépôt.
+- Contrôle dans le navigateur Playwright de la session (Chromium préinstallé, WebGL 2 disponible en rendu logiciel : lent mais fidèle), en taille ordinateur et téléphone paysage, avec captures.
+- Le menu de test caché permet de vérifier une étape sans rejouer tout le niveau.
+- Mauro teste ensuite chaque lot mis en ligne sur sa tablette, son téléphone et son PC, et fait son retour.
+
+## 6. Hébergement
+
+- **Vercel**, projet `escapemau` créé par Mauro le 11/12/2026, relié au dépôt GitHub `Maulink70/escapemau` (dépôt **public**), équipe « Mauro's projects » (`team_Er2uxC1VwpMmUIBqUmN1MbjV`), branche de production `main`.
+- URL : **https://escapemau.vercel.app**
+- Identifiant du projet Vercel : `prj_yWIkd4SV4z0wD73Z319c3SRKQr04`.
+- Limite : 100 déploiements par jour, tous projets de Mauro confondus (voir la règle Vercel en section 1).
+
+## 7. Environnement Claude Code
+
+- Travailler en session **cloud** dans l'environnement **Maulink** (réseau sans restriction).
+- Test réseau du 11/12/2026 : joignables registry.npmjs.org, cdn.jsdelivr.net, unpkg.com, fonts.googleapis.com, fonts.gstatic.com, github.com, api.github.com, api.vercel.com, escapemau.vercel.app, api.kie.ai, api.polyhaven.com, ambientcg.com, freesound.org, download.blender.org.
+- Règle : **un domaine ou une variable ajouté(e) à l'environnement ne s'applique qu'aux sessions ouvertes après l'enregistrement.**
+- Connecteurs utiles : GitHub, Vercel, kie.ai (images et textures, avec accord sur le coût), MBrain (mémoire des projets de Mauro : `contexte_projet`, décisions).
+- Blender : uniquement en session locale sur le PC de Mauro (voir section 4).
+
+## 8. Ordre de construction
+
+### Étape 1 — Maquette jouable du niveau 1, en formes simples (session cloud)
+1. **Socle** : projet, application installable, hors ligne, téléphone en paysage ; pièce, regard à 360°, déplacement par appui, zoom par double appui, halo ; menu de test caché.
+2. **Manipulation et sac** : tirer, tourner, basculer ; icône du sac, ouverture en grand, examen en 3D, assemblage en un nouvel objet 3D, utilisation sur le décor ; vibration aux déclics.
+3. **Niveau 1 complet** : interrupteur, spot, coffret, clé, porte ; sauvegarde, plusieurs joueurs, écran des niveaux, rejouer, temps et indices par niveau, carnet, scène de fin.
+4. **Indices et sons** : indices à trois paliers, bruitages et ambiance, apprentissage des gestes, réglage de qualité.
+
+Puis une mise en ligne, et essai par Mauro sur tablette, téléphone et PC.
+
+### Étape 2 — Habillage Blender du niveau 1 (session locale sur le PC)
+Un objet témoin pour fixer le style (matières, lumière), puis le coffret, la pièce, l'éclairage ; intégration des `.glb` par la session cloud.
+
+### Étape 3 — Niveau 2
+Contenu à définir avec Mauro.
+
+### Étape 4 — Scénario
+À partir du niveau 3.
+
+## 9. À prévoir du côté de Mauro (guidé clic par clic le moment venu)
+- Projet Vercel relié au dépôt (fait le 11/12/2026).
+- Essayer chaque lot sur ses appareils et faire son retour.
+- Étape 2 : ouvrir une session locale avec Blender sur son PC, dans une copie du dépôt.
+
+## 10. État du projet
+
+- 11/12/2026 : cahier des charges validé (questionnaire, trois ajouts de Mauro : halo, sac en icône qui s'ouvre en grand, objet assemblé visible en 3D ; 12 améliorations retenues). Projet Vercel créé par Mauro et vérifié (READY, escapemau.vercel.app, page vide tant que rien n'est fusionné dans `main`). Dépôt mis en état : `CLAUDE.md`, `README.md`, `.gitignore`, `vercel.json` sur la branche de travail. Décision : on reste en session cloud pour le jeu, session locale sur le PC seulement pour Blender (étape 2).
+- **Prochaine action** : faire valider par Mauro le schéma détaillé du niveau 1 (plan de la pièce, emplacement des objets, étapes du coffret), puis livraison 1 de l'étape 1.
+
+## 11. Problèmes connus
+
+- Aucun pour l'instant.
