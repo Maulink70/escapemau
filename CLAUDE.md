@@ -35,7 +35,7 @@ escapemau/
 │                        niveaux/ (un dossier par niveau : décor, objets, étapes, indices), ecrans/
 ├── modeles/           ← objets 3D : sources Blender (.blend) et exports (.glb), un dossier par niveau
 ├── outils/            ← scripts : tests, captures Playwright
-└── docs/              ← schémas des niveaux validés par Mauro
+└── docs/              ← schémas des niveaux validés par Mauro (niveau-1.md + plan), references/ (images de style)
 ```
 
 ## 3. Cahier des charges validé (11/12/2026)
@@ -74,12 +74,12 @@ Un jeu d'escape room en 3D, **par niveaux** : finir un niveau débloque le suiva
 ### 3.5 Niveau 1 — le cabinet de curiosités
 - Ambiance : **cabinet de curiosités mystérieux** (vieux manoir, objets étranges, symboles gravés, pénombre).
 - Durée visée : **10 à 15 minutes**, accessible ; la difficulté monte aux niveaux suivants.
-- Déroulé (le schéma détaillé est à faire valider par Mauro avant de coder, puis à déposer dans `docs/`) :
-  1. On entre dans une **pièce en pénombre** : une faible lueur laisse deviner les meubles et une table au centre.
-  2. **L'interrupteur** est au mur mais ne peut pas servir tel quel : petite énigme, il faut d'abord trouver un objet dans la pièce et le poser dessus (apprend le sac et l'assemblage).
-  3. L'interrupteur **allume le spot** qui éclaire la table au centre de la pièce ; on peut alors s'y rendre.
-  4. Sur la table, un **coffret à secrets à plusieurs faces** (bois et laiton) : quatre ou cinq étapes (cadran à symboles, tiroir caché, engrenage à remettre, manivelle…).
-  5. Le coffret cache **la clé** qui ouvre la porte : niveau 2 débloqué.
+- **Schéma détaillé validé par Mauro le 11/12/2026 : `docs/niveau-1.md` et `docs/niveau-1-plan.png`** (à suivre pour coder le niveau). En résumé :
+  1. On entre dans une **pièce en pénombre** : une faible lueur (fenêtre) laisse deviner les meubles et une table au centre. Seuls le bureau, l'étagère et l'interrupteur sont accessibles.
+  2. **L'interrupteur** n'a pas de manette : poignée en bois (tiroir du bureau) + tige en laiton (étagère) s'assemblent dans le sac en **manette**, à poser dessus.
+  3. L'interrupteur **allume le spot** qui éclaire la table au centre de la pièce ; on peut alors s'y rendre, ainsi qu'à la vitrine et à la porte du fond.
+  4. Sur la table, un **coffret allongé** : cadran à trois anneaux réglé sur **trois symboles cachés** (au fond d'une tasse, sur un tableau, sur le t-shirt d'une peluche posée sur l'étagère : idée de Mauro), tiroir qui donne un petit engrenage, grand engrenage dans la vitrine, les deux engrenages à poser à l'arrière, manivelle qui lève le couvercle.
+  5. Le coffret cache **la clé** qui ouvre la porte du fond : niveau 2 débloqué.
 
 ### 3.6 Autres éléments du jeu
 - **Écrans** : choix du joueur, accueil (Jouer / Continuer, niveaux avec cadenas), jeu, sac, carnet, pause (son, qualité, recommencer le niveau), fin de niveau.
@@ -112,7 +112,7 @@ Un jeu d'escape room en 3D, **par niveaux** : finir un niveau débloque le suiva
 - La session locale travaille dans une copie du dépôt sur le PC et pousse les `.blend` et les `.glb` dans `modeles/` ; la session cloud les intègre au jeu.
 - Une session cloud ne voit pas le Blender ouvert sur le PC : ne pas chercher à piloter Blender depuis le cloud.
 - Chaque pièce mobile (tiroir, couvercle, engrenage, manivelle) est un objet séparé, nommé, avec son origine sur son axe de mouvement ; les mouvements sont joués par le jeu.
-- **Style visé pour le coffret** (quatre images de référence envoyées par Mauro le 11/12/2026, faites par lui avec un générateur d'images) : coffre en laiton vieilli, cornières rivetées aux angles, engrenages apparents, cadrans gravés de symboles, serrure ouvragée, manivelle, petits tiroirs, posé sur une table en vieux bois sous une lampe chaude. Consigne de Mauro : **dans ce style, mais en plus simple** (ses images ont trop de détails). Règle retenue : seuls les mécanismes qui servent à une énigme sont de vraies pièces 3D mobiles ; les gravures, rayures et petits ornements passent par les textures ; pas de mécanisme décoratif qui ait l'air manipulable.
+- **Style visé pour le coffret** (quatre images de référence de Mauro, faites par lui avec un générateur d'images, rangées dans `docs/references/` ; forme retenue : **coffre allongé**, images 1 et 3) : coffre en laiton vieilli, cornières rivetées aux angles, engrenages apparents, cadrans gravés de symboles, serrure ouvragée, manivelle, petits tiroirs, posé sur une table en vieux bois sous une lampe chaude. Consigne de Mauro : **dans ce style, mais en plus simple** (ses images ont trop de détails). Règle retenue : seuls les mécanismes qui servent à une énigme sont de vraies pièces 3D mobiles ; les gravures, rayures et petits ornements passent par les textures ; pas de mécanisme décoratif qui ait l'air manipulable.
 
 ## 5. Comment tester
 
@@ -163,7 +163,8 @@ Contenu à définir avec Mauro.
 ## 10. État du projet
 
 - 11/12/2026 : cahier des charges validé (questionnaire, trois ajouts de Mauro : halo, sac en icône qui s'ouvre en grand, objet assemblé visible en 3D ; 12 améliorations retenues). Projet Vercel créé par Mauro et vérifié (READY, escapemau.vercel.app, page vide tant que rien n'est fusionné dans `main`). Dépôt mis en état : `CLAUDE.md`, `README.md`, `.gitignore`, `vercel.json` sur la branche de travail. Décision : on reste en session cloud pour le jeu, session locale sur le PC seulement pour Blender (étape 2).
-- **Prochaine action** : faire valider par Mauro le schéma détaillé du niveau 1 (plan de la pièce, emplacement des objets, étapes du coffret), puis livraison 1 de l'étape 1.
+- 11/12/2026 (suite) : schéma du niveau 1 validé par Mauro (`docs/niveau-1.md`, plan en image) avec sa modification : les trois symboles sont au fond d'une tasse, sur un tableau et sur le t-shirt d'une peluche. Forme du coffret : coffre allongé. Ses quatre images de style rangées dans `docs/references/` (allégées à 1400 px).
+- **Prochaine action** : livraison 1 de l'étape 1 (socle), après le go de Mauro sur son plan.
 
 ## 11. Problèmes connus
 

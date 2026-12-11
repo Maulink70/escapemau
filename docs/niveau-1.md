@@ -1,0 +1,60 @@
+# Niveau 1 — Le cabinet de curiosités
+
+Schéma validé par Mauro le 11/12/2026. Plan de la pièce : [`niveau-1-plan.png`](niveau-1-plan.png).
+
+Durée visée : 10 à 15 minutes, accessible. Aucune énigme ne repose seulement sur une couleur ou un son.
+
+## La pièce
+
+Pièce rectangulaire d'environ 6 m × 5 m, vue de dessus avec la porte d'entrée en bas.
+
+| Repère | Lieu | Ce qu'on y trouve | Accessible |
+|---|---|---|---|
+| A | Entrée | Point de départ ; la porte d'entrée s'est refermée | dès le début |
+| B | Bureau à tiroirs (angle bas gauche) | Tiroir → **poignée en bois** ; dessus, une **tasse** avec un symbole au fond | dès le début |
+| C | Étagère (angle haut gauche, près de la fenêtre) | **Tige en laiton** ; une **peluche** avec un symbole sur son t-shirt | dès le début |
+| D | Interrupteur (mur de droite, près de l'entrée) | Boîtier en laiton sans manette | dès le début |
+| E | Table centrale, sous le spot | Le **coffret** | après la lumière |
+| F | Vitrine (mur de droite, vers le fond) | Fermée par un loquet → **grand engrenage** | après la lumière |
+| G | Porte du fond | Serrure → niveau 2 | après la lumière |
+| — | Tableau (mur de droite) | Un symbole peint | visible après la lumière |
+| — | Fenêtre (mur de gauche) | Faible lueur qui laisse deviner les meubles | — |
+
+Dans la pénombre, seuls B, C et D sont accessibles ; vers la table ou la vitrine, le jeu indique qu'il fait trop sombre.
+
+## Les étapes
+
+### 1. Faire la lumière
+1. **Bureau** : tirer le tiroir → poignée en bois (dans le sac).
+2. **Étagère** : prendre la tige en laiton (dans le sac).
+3. **Sac** : glisser la poignée sur la tige → **manette**, nouvel objet visible et manipulable en 3D.
+4. **Interrupteur** : poser la manette, la basculer → le spot s'allume sur la table, la pièce se révèle.
+
+### 2. Le coffret
+5. **Trois symboles cachés**, notés dans le carnet dès qu'ils sont vus :
+   - au fond de la **tasse** (bureau) : il faut la regarder de dessus ;
+   - sur le **tableau** au mur ;
+   - sur le t-shirt de la **peluche** (étagère).
+   Symboles proposés : lune, étoile, œil (des formes, pas des couleurs). Ils ne se lisent bien qu'une fois la pièce éclairée.
+6. **Coffret, face avant** : cadran à trois anneaux ; régler chaque anneau sur son symbole → déclic. Chaque symbole n'existe que sur un seul anneau : il n'y a pas d'ordre à deviner.
+7. **Coffret, face droite** : le tiroir est libéré, le tirer → **petit engrenage**.
+8. **Vitrine** : soulever le loquet → **grand engrenage**.
+9. **Coffret, face arrière** : poser chaque engrenage sur son axe (le grand sur le gros axe, le petit sur le fin).
+10. **Coffret, face gauche** : tourner la manivelle → les engrenages tournent, le couvercle se lève → **clé**.
+
+### 3. Sortir
+11. **Porte du fond** : la clé dans la serrure, la tourner → scène de fin, niveau 2 débloqué.
+
+## Objets du sac
+
+Poignée en bois, tige en laiton → manette (assemblage) ; petit engrenage ; grand engrenage ; clé.
+
+## Le coffret
+
+- Forme retenue par Mauro : **coffre allongé** (plus large que haut), comme ses images de référence 1 et 3 (`references/`).
+- Style visé pour la version réaliste : laiton vieilli, cornières rivetées, engrenages apparents, cadran gravé, serrure ouvragée — **en plus simple** que les images. Seuls les mécanismes des étapes 6 à 10 sont de vraies pièces mobiles.
+- Maquette : une boîte simple de la même forme, avec les mêmes faces et les mêmes mécanismes.
+
+## Indices (trois paliers par étape)
+
+À rédiger à la livraison 4 de l'étape 1.
