@@ -221,7 +221,7 @@ export class Interface {
     window.setInterval(() => {
       if (this.menuTest.hidden) return;
       const e = this.jeu.etat();
-      infos.textContent = `${e.imagesParSeconde} images/s · finesse ${e.ratioPixels.toFixed(2)} · lieu ${e.lieu} · ${e.mode}`;
+      infos.textContent = `${e.imagesParSeconde} images/s · finesse ${e.ratioPixels.toFixed(2)} · lieu ${e.lieu ?? "libre"} · ${e.mode}`;
     }, 500);
   }
 }

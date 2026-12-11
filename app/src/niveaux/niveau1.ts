@@ -154,6 +154,7 @@ export function creerNiveau1(): Niveau {
   sol.castShadow = false;
   sol.name = 'sol';
   const plafond = boite(LARGEUR, 0.1, PROFONDEUR, M.plafond, 0, HAUTEUR + 0.05, 0);
+  plafond.name = 'plafond';
   const murNord = boite(LARGEUR, HAUTEUR, 0.1, M.mur, 0, HAUTEUR / 2, NORD - 0.05);
   const murSud = boite(LARGEUR, HAUTEUR, 0.1, M.mur, 0, HAUTEUR / 2, SUD + 0.05);
   const murOuest = boite(0.1, HAUTEUR, PROFONDEUR, M.mur, OUEST - 0.05, HAUTEUR / 2, 0);
@@ -701,6 +702,14 @@ export function creerNiveau1(): Niveau {
     articles: ARTICLES,
     assemblages: ASSEMBLAGES,
     utilisations,
+    sol: { minX: OUEST, maxX: EST, minZ: NORD, maxZ: SUD },
+    // Emprise au sol des meubles : on les contourne en marchant.
+    obstacles: [
+      { minX: -0.525, maxX: 0.525, minZ: -0.36, maxZ: 0.36 }, // table
+      { minX: xBureau - 0.31, maxX: xBureau + 0.31, minZ: zBureau - 0.65, maxZ: zBureau + 0.65 },
+      { minX: xEtagere - 0.67, maxX: xEtagere + 0.67, minZ: NORD, maxZ: zEtagere + 0.15 },
+      { minX: xVitrine - 0.23, maxX: EST, minZ: zVitrine - 0.55, maxZ: zVitrine + 0.55 },
+    ],
     hauteurDesYeux: 1.55,
     reglerLumiere(t: number) {
       ciel.intensity = THREE.MathUtils.lerp(0.6, 1.1, t);
@@ -718,13 +727,13 @@ export function creerNiveau1(): Niveau {
 function creerLieux(): Lieu[] {
   const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
   return [
-    { id: 'A', nom: 'Entrée', position: [0, 1.95], regard: v(0, 1.2, 0), accessibleDansLeNoir: true },
-    { id: 'B', nom: 'Bureau', position: [-1.5, 1.55], regard: v(OUEST + 0.4, 0.75, 1.55), accessibleDansLeNoir: true },
-    { id: 'C', nom: 'Étagère', position: [-2.05, -1.2], regard: v(-2.05, 1.05, NORD + 0.17), accessibleDansLeNoir: true },
-    { id: 'D', nom: 'Interrupteur', position: [2.0, 1.45], regard: v(EST, 1.3, 1.45), accessibleDansLeNoir: true },
-    { id: 'E', nom: 'Table', position: [0, 1.05], regard: v(0, 0.85, 0), accessibleDansLeNoir: false },
-    { id: 'F', nom: 'Vitrine', position: [1.45, -1.25], regard: v(EST - 0.26, 1.05, -1.25), accessibleDansLeNoir: false },
-    { id: 'G', nom: 'Porte du fond', position: [0.1, -1.5], regard: v(0.15, 1.1, NORD), accessibleDansLeNoir: false },
-    { id: 'T', nom: 'Tableau', position: [1.75, 0.3], regard: v(EST, 1.5, 0.3), accessibleDansLeNoir: false },
+    { id: 'A', nom: 'Entrée', position: [0, 1.95], regard: v(0, 1.2, 0) },
+    { id: 'B', nom: 'Bureau', position: [-1.5, 1.55], regard: v(OUEST + 0.4, 0.75, 1.55) },
+    { id: 'C', nom: 'Étagère', position: [-2.05, -1.2], regard: v(-2.05, 1.05, NORD + 0.17) },
+    { id: 'D', nom: 'Interrupteur', position: [2.0, 1.45], regard: v(EST, 1.3, 1.45) },
+    { id: 'E', nom: 'Table', position: [0, 1.05], regard: v(0, 0.85, 0) },
+    { id: 'F', nom: 'Vitrine', position: [1.45, -1.25], regard: v(EST - 0.26, 1.05, -1.25) },
+    { id: 'G', nom: 'Porte du fond', position: [0.1, -1.5], regard: v(0.15, 1.1, NORD) },
+    { id: 'T', nom: 'Tableau', position: [1.75, 0.3], regard: v(EST, 1.5, 0.3) },
   ];
 }

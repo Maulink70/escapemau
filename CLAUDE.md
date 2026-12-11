@@ -32,9 +32,10 @@ escapemau/
 ├── app/               ← le jeu (application web installable) : index.html, public/ (icônes), src/
 │   └── src/           ← main.ts, style.css,
 │                        moteur/ : jeu.ts (rendu, caméra, déplacement, zoom, halo, finesse, pièces manipulables, sac),
+│                                  chemin.ts (marche libre : où l'on peut se tenir, trajet qui contourne les meubles),
 │                                  examen.ts (objet tenu « en lévitation » devant les yeux, vignettes du sac),
 │                                  entrees.ts (doigt et souris), formes.ts (formes simples, matières, symboles) ;
-│                        niveaux/ : types.ts (Niveau, Lieu, ObjetInteractif, pièces, articles, assemblages, utilisations),
+│                        niveaux/ : types.ts (Niveau, Lieu, sol et obstacles, ObjetInteractif, pièces, articles, assemblages, utilisations),
 │                                   niveau1.ts (décor, lieux, objets, lumières, pièces, objets du sac) ;
 │                        interface/ : interface.ts (accueil, pause, retour, messages, menu de test),
 │                                     sac.ts (sac ouvert en grand, glisser-déposer, objet en main)
@@ -61,11 +62,12 @@ Un jeu d'escape room en 3D, **par niveaux** : finir un niveau débloque le suiva
 | Action | Au doigt | À la souris |
 |---|---|---|
 | Regarder autour de soi (360°) | glisser | cliquer-glisser |
-| Se déplacer | toucher l'endroit où aller | cliquer |
+| Se déplacer (partout dans la pièce) | toucher le sol, un meuble ou un mur | cliquer |
 | Zoomer sur un objet ou un groupe d'objets | double appui | double clic |
 | Manipuler (tiroir, manivelle, cadran) | glisser sur la pièce | cliquer-glisser |
 | Revenir en arrière | bouton retour | bouton retour ou Échap |
 
+- **Marche libre** (demande de Mauro du 11/12/2026) : on peut aller partout dans la pièce, même là où il n'y a rien à faire ; on va voir s'il y a un halo, et s'il n'y en a pas on repart.
 - **Halo** : quand on s'approche d'un objet avec lequel on peut interagir, il se met légèrement en surbrillance, avec un halo autour de lui.
 - **Vibration** brève du téléphone ou de la tablette quand un mécanisme s'enclenche (sans effet sur PC).
 
@@ -80,9 +82,9 @@ Un jeu d'escape room en 3D, **par niveaux** : finir un niveau débloque le suiva
 - Ambiance : **cabinet de curiosités mystérieux** (vieux manoir, objets étranges, symboles gravés, pénombre).
 - Durée visée : **10 à 15 minutes**, accessible ; la difficulté monte aux niveaux suivants.
 - **Schéma détaillé validé par Mauro le 11/12/2026 : `docs/niveau-1.md` et `docs/niveau-1-plan.png`** (à suivre pour coder le niveau). En résumé :
-  1. On entre dans une **pièce en pénombre** : une faible lueur (fenêtre) laisse deviner les meubles et une table au centre. Seuls le bureau, l'étagère et l'interrupteur sont accessibles.
+  1. On entre dans une **pièce en pénombre** : une faible lueur (fenêtre) laisse deviner les meubles et une table au centre. **On peut aller partout et tout manipuler dès le début, même dans le noir** (choix de Mauro du 11/12/2026, qui remplace le blocage prévu au schéma).
   2. **L'interrupteur** n'a pas de manette : poignée en bois (tiroir du bureau) + tige en laiton (étagère) s'assemblent dans le sac en **manette**, à poser dessus.
-  3. L'interrupteur **allume le spot** qui éclaire la table au centre de la pièce ; on peut alors s'y rendre, ainsi qu'à la vitrine et à la porte du fond.
+  3. L'interrupteur **allume le spot** qui éclaire la table au centre de la pièce : il sert à bien voir (les symboles surtout), il ne débloque plus rien.
   4. Sur la table, un **coffret allongé** : cadran à trois anneaux réglé sur **trois symboles cachés** (au fond d'une tasse, sur un tableau, sur le t-shirt d'une peluche posée sur l'étagère : idée de Mauro), tiroir qui donne un petit engrenage, grand engrenage dans la vitrine, les deux engrenages à poser à l'arrière, manivelle qui lève le couvercle.
   5. Le coffret cache **la clé** qui ouvre la porte du fond : niveau 2 débloqué.
 
@@ -123,7 +125,7 @@ Un jeu d'escape room en 3D, **par niveaux** : finir un niveau débloque le suiva
 
 - `npm run build` (vérification TypeScript + compilation dans `dist/`).
 - `npm test` : lance `outils/tests/socle.e2e.cjs` puis `outils/tests/sac.e2e.cjs`. Chacun démarre lui-même `vite preview` (port 4173) et joue dans le navigateur Playwright de la session. Socle : ordinateur à la souris, téléphone en paysage au doigt, relance hors ligne. Sac : du tiroir à la lumière à la souris, puis au doigt sur tablette (double appui, pincement, tiroir tiré, assemblage, objet en main), téléphone et tablette à la verticale. `node outils/tests/<test>.e2e.cjs <url> <dossier de captures>` pour viser un serveur déjà lancé. Durée : une dizaine de minutes en tout (la 3D est calculée sans carte graphique).
-- Les tests pilotent le jeu par `window.__jeu` (`etat()`, `aLEcran(id)`, `allerA`, `zoomerSur`, `allumer`, `recommencer`, `listeObjets`, `listeLieux`, `listePieces`, `listeArticles`, `actionner(idPiece)`, `donner(idArticle)`). `etat()` donne aussi `examen`, `sac`, `enMain`, `sacOuvert`, `pieces` (valeur de chaque pièce : ouverture d'un tiroir, cran d'un anneau, état d'une bascule) et `halos`.
+- Les tests pilotent le jeu par `window.__jeu` (`etat()`, `aLEcran(id ou [x, y, z])`, `allerA`, `allerAuPoint(x, z)`, `zoomerSur`, `allumer`, `recommencer`, `listeObjets`, `listeLieux`, `listePieces`, `listeArticles`, `actionner(idPiece)`, `donner(idArticle)`). `etat()` donne aussi `lieu` (identifiant du lieu marqué où l'on se tient, `null` ailleurs), `position` [x, z], `camera`, `examen`, `sac`, `enMain`, `sacOuvert`, `pieces` (valeur de chaque pièce : ouverture d'un tiroir, cran d'un anneau, état d'une bascule) et `halos`.
 - **Gestes au doigt dans les tests** : le navigateur de la session met plus d'une demi-seconde à répondre à chaque commande tactile. Un appui ou un double appui doit donc partir **d'un bloc** (`Promise.all` des commandes `Input.dispatchTouchEvent`, comme le fait `touchscreen.tap`), sinon il dure trop longtemps pour être reconnu par le jeu.
 - **Menu de test caché** : ajouter `?test` à l'adresse, ou 5 appuis rapides sur le numéro de version de l'accueil (mémorisé sur l'appareil). Un panneau « Menu de test » s'affiche alors dans le jeu (`?test=0` ou « Quitter le mode test » l'enlève) : allumer / éteindre, aller à un lieu, zoomer sur un objet, mettre un objet dans le sac, recommencer, images par seconde.
 - Chromium préinstallé, WebGL 2 en rendu logiciel (`--enable-unsafe-swiftshader`) : lent (10 à 17 images par seconde) mais fidèle ; la fluidité réelle se juge sur les appareils de Mauro.
@@ -195,7 +197,17 @@ Contenu à définir avec Mauro.
   - Pas encore : énigme du coffret (anneaux sans effet, tiroir du coffret, engrenages, manivelle, clé, porte), vitrine, carnet, sauvegarde, joueurs, sons, indices.
   - Tests : `npm run build` ; `npm test` = socle 32 sur 32 + sac 56 sur 56 (ordinateur, tablette au doigt, téléphone, tablette à la verticale).
 - **Livraison 2 en ligne le 11/12/2026** (commit `548fa96` fusionné dans `main` par avance rapide, sans pull request ; 3e déploiement du jour pour ce projet). Vérifiée en production par un seul contrôle, au doigt en taille tablette : version affichée, icône du sac, tiroir ouvert d'un appui, poignée en lévitation puis rangée dans le sac, aucune erreur JS.
-- **Prochaine action** : retour de Mauro sur la livraison 2 (tablette surtout), puis livraison 3 (niveau 1 complet : coffret, clé, porte, sauvegarde, joueurs, carnet, scène de fin).
+- **Retour de Mauro sur la livraison 2 (11/12/2026)** : « Je dois pouvoir me bouger partout dans la pièce, même s'il n'y a rien à faire. Partout où il y a un objet, une étagère ou quelque chose, je dois pouvoir aller voir s'il y a une surbrillance. » Ses choix (formulaire) : **marche libre + meubles** ; **partout et tout actif, même dans le noir** (l'interrupteur ne sert plus qu'à mieux voir) ; **go pour coder, mise en ligne avec la livraison 3** (un seul déploiement).
+- **Marche libre codée et testée le 11/12/2026 (pas encore en ligne : part avec la livraison 3)** :
+  - Le joueur a une position libre (x, z) ; les lieux marqués (A à G, T) restent de bons points de vue où l'on va en touchant leur marque ou leur meuble.
+  - Un appui sur le **sol** : on marche jusqu'à ce point, sans changer la direction du regard. Un appui sur un **mur ou un élément du décor** sans lieu (fenêtre, lampe…) : on va se placer à 0,95 m devant et on le regarde. Un appui sur un meuble ou un objet éloigné : on va à son lieu, comme avant.
+  - `moteur/chemin.ts` : `contraindre` (on reste à 0,4 m des murs et des meubles ; un point dans un meuble est ramené au bord le plus proche) et `chemin` (ligne droite si rien ne gêne, sinon plus court trajet par les coins des meubles). Le niveau déclare `sol` et `obstacles` (emprise au sol de la table, du bureau, de l'étagère, de la vitrine). Avant, on traversait la table en allant de l'entrée à la porte du fond.
+  - **À portée** : un objet a son halo, se regarde de près (double appui) et reçoit un objet du sac dès qu'on est à moins de 1,4 m de lui (ou sur son lieu). Un objet dont on peut faire le tour (le coffret) se regarde d'abord du côté où l'on se tient.
+  - **Plus de blocage dans le noir** : `accessibleDansLeNoir` et « Il fait trop sombre pour aller par là. » supprimés.
+  - À l'arrivée sur un point du sol, le regard garde sa direction mais se relève s'il plongeait vers le sol.
+  - Réglage trouvé aux tests : à 1,6 m de portée, le coffret et le tiroir s'allumaient ensemble au milieu de la pièce ; ramené à 1,4 m.
+  - Tests : vérifications de marche libre ajoutées à `socle.e2e.cjs` (sol à la souris et au doigt, contournement de la table, point dans un meuble ou un mur, fenêtre, table accessible dans le noir) ; `npm test` = socle 40 sur 40 + sac 56 sur 56. Le double appui au doigt du test téléphone part désormais d'un bloc, comme dans le test du sac (il avait échoué une fois par lenteur du navigateur de la session).
+- **Prochaine action** : livraison 3 (niveau 1 complet : coffret, clé, porte, sauvegarde, joueurs, carnet, scène de fin), puis une seule mise en ligne avec la marche libre.
 
 ## 11. Problèmes connus
 

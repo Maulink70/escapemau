@@ -7,6 +7,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { OutlinePass } from 'three/examples/jsm/postprocessing/OutlinePass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { chemin, contraindre, type Point } from './chemin';
 import { brancherEntrees } from './entrees';
 import { Examen, PasseExamen, bornes, liberer } from './examen';
 import type { Article, Bascule, Glissiere, Lieu, Moteur, Niveau, ObjetInteractif, Piece, Ramassable, Rotatif } from '../niveaux/types';
@@ -49,6 +50,8 @@ interface Transition {
   q0: THREE.Quaternion;
   p1: THREE.Vector3;
   q1: THREE.Quaternion;
+  /** Trajet à suivre quand on contourne un meuble (sinon : ligne droite de p0 à p1). */
+  trajet?: THREE.Vector3[];
   fin: () => void;
 }
 
@@ -58,6 +61,14 @@ const FOV_ZOOM = 42;
 const FOV_HORIZONTAL_MIN = 78;
 const TANGAGE_MIN = -1.25;
 const TANGAGE_MAX = 1.05;
+/** Après une marche vers un point du sol, le regard ne reste pas plus bas que ça. */
+const TANGAGE_MARCHE = -0.3;
+/** Place que prend le joueur : il reste à cette distance des murs et des meubles. */
+const RAYON_JOUEUR = 0.4;
+/** En deçà de cette distance, un objet est « à portée » : halo, vue rapprochée, usage d'un objet du sac. */
+const PORTEE = 1.4;
+/** Distance à laquelle on se place devant un mur ou un élément du décor qu'on a touché. */
+const RECUL_DECOR = 0.95;
 const ZOOM_PIECE_MAX = 2.4;
 /** Écarter les doigts au-delà de la vue la plus large fait sortir de la vue rapprochée. */
 const SORTIE_PAR_DEZOOM = 1.12;
@@ -71,6 +82,26 @@ function limiter(v: number, min: number, max: number): number {
 }
 
 /** Un objet caché (lui ou l'un de ses parents) ne doit pas arrêter un appui. */
+/** Ramène un angle entre -π et π. */
+function angleCourt(a: number): number {
+  return a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
+}
+
+/** Point du trajet à la fraction `a` (0 à 1) de sa longueur. */
+function surTrajet(trajet: THREE.Vector3[], a: number, p: THREE.Vector3): void {
+  let total = 0;
+  for (let i = 1; i < trajet.length; i++) total += trajet[i].distanceTo(trajet[i - 1]);
+  let reste = a * total;
+  for (let i = 1; i < trajet.length; i++) {
+    const l = trajet[i].distanceTo(trajet[i - 1]);
+    if (reste <= l || i === trajet.length - 1) {
+      p.lerpVectors(trajet[i - 1], trajet[i], l > 0 ? Math.min(1, reste / l) : 1);
+      return;
+    }
+    reste -= l;
+  }
+}
+
 function estVisible(objet: THREE.Object3D): boolean {
   for (let o: THREE.Object3D | null = objet; o; o = o.parent) {
     if (!o.visible) return false;
@@ -106,7 +137,10 @@ export class Jeu {
   private astucesVues = new Map<string, number>();
 
   private mode: Mode = 'piece';
-  private lieu!: Lieu;
+  /** Là où se tient le joueur (x, z) : n'importe où sur le sol. */
+  private position: Point = [0, 0];
+  /** Le lieu marqué où il se tient, s'il est sur l'un d'eux. */
+  private lieu: Lieu | null = null;
   private lacet = 0; // rotation gauche-droite voulue
   private tangage = 0; // rotation haut-bas voulue
   private lacetLisse = 0;
@@ -268,7 +302,8 @@ export class Jeu {
       const tr = this.transition;
       tr.t = Math.min(1, tr.t + dt / tr.duree);
       const a = adoucir(tr.t);
-      this.camera.position.lerpVectors(tr.p0, tr.p1, a);
+      if (tr.trajet) surTrajet(tr.trajet, a, this.camera.position);
+      else this.camera.position.lerpVectors(tr.p0, tr.p1, a);
       this.camera.quaternion.slerpQuaternions(tr.q0, tr.q1, a);
       if (tr.t >= 1) {
         this.transition = null;
@@ -282,7 +317,7 @@ export class Jeu {
     } else {
       this.lacetLisse += (this.lacet - this.lacetLisse) * k;
       this.tangageLisse += (this.tangage - this.tangageLisse) * k;
-      this.posePiece(this.lieu, this.lacetLisse, this.tangageLisse, this.camera.position, this.camera.quaternion);
+      this.posePiece(this.position, this.lacetLisse, this.tangageLisse, this.camera.position, this.camera.quaternion);
     }
 
     const fovVoulu = this.fovVoulu();
@@ -341,8 +376,8 @@ export class Jeu {
 
   // ---------- Poses de la caméra ----------
 
-  private posePiece(lieu: Lieu, lacet: number, tangage: number, p: THREE.Vector3, q: THREE.Quaternion): void {
-    p.set(lieu.position[0], this.niveau.hauteurDesYeux, lieu.position[1]);
+  private posePiece(position: Point, lacet: number, tangage: number, p: THREE.Vector3, q: THREE.Quaternion): void {
+    p.set(position[0], this.niveau.hauteurDesYeux, position[1]);
     q.setFromEuler(new THREE.Euler(tangage, lacet, 0, 'YXZ'));
   }
 
@@ -354,10 +389,10 @@ export class Jeu {
     q.setFromRotationMatrix(m);
   }
 
-  /** Angles pour regarder un point depuis un lieu. */
-  private regardVers(lieu: Lieu, cible: THREE.Vector3): { lacet: number; tangage: number } {
-    const dx = cible.x - lieu.position[0];
-    const dz = cible.z - lieu.position[1];
+  /** Angles pour regarder un point depuis un endroit de la pièce. */
+  private regardVers(position: Point, cible: THREE.Vector3): { lacet: number; tangage: number } {
+    const dx = cible.x - position[0];
+    const dz = cible.z - position[1];
     const dy = cible.y - this.niveau.hauteurDesYeux;
     return {
       lacet: Math.atan2(-dx, -dz),
@@ -366,23 +401,29 @@ export class Jeu {
   }
 
   private placerAuLieu(lieu: Lieu, cible: THREE.Vector3 = lieu.regard): void {
-    const r = this.regardVers(lieu, cible);
+    const r = this.regardVers(lieu.position, cible);
     this.lieu = lieu;
+    this.position = [lieu.position[0], lieu.position[1]];
     this.lacet = this.lacetLisse = r.lacet;
     this.tangage = this.tangageLisse = r.tangage;
-    this.posePiece(lieu, r.lacet, r.tangage, this.camera.position, this.camera.quaternion);
+    this.posePiece(this.position, r.lacet, r.tangage, this.camera.position, this.camera.quaternion);
     this.majMarques();
   }
 
-  private lancerTransition(p1: THREE.Vector3, q1: THREE.Quaternion, fin: () => void): void {
-    const distance = this.camera.position.distanceTo(p1);
+  private lancerTransition(p1: THREE.Vector3, q1: THREE.Quaternion, fin: () => void, trajet?: THREE.Vector3[]): void {
+    let distance = this.camera.position.distanceTo(p1);
+    if (trajet) {
+      distance = 0;
+      for (let i = 1; i < trajet.length; i++) distance += trajet[i].distanceTo(trajet[i - 1]);
+    }
     this.transition = {
       t: 0,
-      duree: limiter(0.55 + distance * 0.22, 0.6, 1.5),
+      duree: limiter(0.55 + distance * 0.22, 0.6, 2),
       p0: this.camera.position.clone(),
       q0: this.camera.quaternion.clone(),
       p1,
       q1,
+      trajet,
       fin,
     };
   }
@@ -402,55 +443,95 @@ export class Jeu {
     this.ecouteurs.mode(mode, mode === 'zoom' ? this.objetZoome : null);
   }
 
-  /** Se rendre à un lieu. Renvoie faux si c'est impossible (trop sombre). */
+  /** Se rendre à un lieu marqué, et regarder ce qu'il y a à y voir. */
   allerA(idLieu: string, puisZoomer: ObjetInteractif | null = null): boolean {
     const lieu = this.trouverLieu(idLieu);
-    if (!lieu.accessibleDansLeNoir && !this.lumiereAllumee()) {
-      this.ecouteurs.message('Il fait trop sombre pour aller par là.');
-      return false;
-    }
     if (this.transition || this.tenu) return false;
     if (this.sacOuvert) this.fermerSac();
-    if (lieu.id === this.lieu.id && this.mode === 'piece') {
+    if (lieu.id === this.lieu?.id && this.mode === 'piece') {
       if (puisZoomer) this.zoomerSur(puisZoomer);
       return true;
     }
-    const r = this.regardVers(lieu, puisZoomer ? puisZoomer.vue.cible : lieu.regard);
+    return this.marcherVers(lieu.position, puisZoomer ? puisZoomer.vue.cible : lieu.regard, lieu, puisZoomer);
+  }
+
+  /** Marcher jusqu'à un point du sol (ramené là où l'on peut se tenir), en gardant le regard ou en le tournant vers `regard`. */
+  allerAuPoint(x: number, z: number, regard: THREE.Vector3 | null = null): boolean {
+    if (this.transition || this.tenu) return false;
+    if (this.sacOuvert) this.fermerSac();
+    const point = contraindre([x, z], this.niveau.sol, this.niveau.obstacles, RAYON_JOUEUR);
+    return this.marcherVers(point, regard, null, null);
+  }
+
+  private marcherVers(arrivee: Point, regard: THREE.Vector3 | null, lieu: Lieu | null, puisZoomer: ObjetInteractif | null): boolean {
+    if (this.mode !== 'piece' && this.mode !== 'zoom') return false;
+    // Sans rien de précis à regarder, on garde la direction du regard ; on le relève seulement
+    // s'il plongeait vers le sol (on vient de toucher le sol à ses pieds).
+    const r = regard ? this.regardVers(arrivee, regard) : { lacet: this.lacet, tangage: Math.max(this.tangage, TANGAGE_MARCHE) };
+    // Le lacet le plus proche de l'actuel : on ne fait pas un tour complet pour rien.
+    r.lacet = this.lacet + angleCourt(r.lacet - this.lacet);
+    if (this.mode === 'piece' && Math.hypot(arrivee[0] - this.position[0], arrivee[1] - this.position[1]) < 0.08) {
+      // Déjà sur place : on tourne seulement la tête.
+      this.lieu = lieu;
+      this.lacet = r.lacet;
+      this.tangage = r.tangage;
+      this.majMarques();
+      this.majHalo();
+      return true;
+    }
+    const y = this.niveau.hauteurDesYeux;
+    const points = chemin(this.position, arrivee, this.niveau.sol, this.niveau.obstacles, RAYON_JOUEUR);
+    // Depuis une vue rapprochée, la caméra part de là où elle est, puis suit le trajet.
+    const trajet = [this.camera.position.clone(), ...points.slice(1).map((p) => new THREE.Vector3(p[0], y, p[1]))];
     const p1 = new THREE.Vector3();
     const q1 = new THREE.Quaternion();
-    this.posePiece(lieu, r.lacet, r.tangage, p1, q1);
+    this.posePiece(arrivee, r.lacet, r.tangage, p1, q1);
     this.objetZoome = null;
     this.zoomPiece = 1;
     this.zoomEnAttente = puisZoomer;
     this.changerMode('deplacement');
-    this.lancerTransition(p1, q1, () => {
-      this.lieu = lieu;
-      this.lacet = this.lacetLisse = r.lacet;
-      this.tangage = this.tangageLisse = r.tangage;
-      this.changerMode('piece');
-      this.ecouteurs.lieu(lieu.nom);
-      const suite = this.zoomEnAttente;
-      this.zoomEnAttente = null;
-      if (suite) this.zoomerSur(suite);
-    });
+    this.lancerTransition(
+      p1,
+      q1,
+      () => {
+        this.position = [arrivee[0], arrivee[1]];
+        this.lieu = lieu;
+        this.lacet = this.lacetLisse = r.lacet;
+        this.tangage = this.tangageLisse = r.tangage;
+        this.changerMode('piece');
+        if (lieu) this.ecouteurs.lieu(lieu.nom);
+        const suite = this.zoomEnAttente;
+        this.zoomEnAttente = null;
+        if (suite) this.zoomerSur(suite);
+      },
+      trajet.length > 2 ? trajet : undefined,
+    );
     return true;
+  }
+
+  /** Vrai si l'objet est assez près du joueur pour s'en occuper. */
+  private aPortee(objet: ObjetInteractif): boolean {
+    if (this.lieu?.id === objet.lieu) return true;
+    return Math.hypot(objet.vue.cible.x - this.position[0], objet.vue.cible.z - this.position[1]) < PORTEE;
   }
 
   /** Vue rapprochée d'un objet (double appui). */
   zoomerSur(objet: ObjetInteractif): boolean {
     if (this.transition || this.tenu || !objet.actif) return false;
     if (this.sacOuvert) this.fermerSac();
-    if (objet.lieu !== this.lieu.id || this.mode !== 'piece') {
+    if (this.mode !== 'piece' || !this.aPortee(objet)) {
       return this.allerA(objet.lieu, objet);
     }
     const v = objet.vue;
     this.objetZoome = objet;
-    this.azimut = this.azimutLisse = v.azimut;
+    // Un objet dont on peut faire le tour se regarde d'abord du côté où l'on se tient.
+    const depuis = Math.atan2(this.position[0] - v.cible.x, this.position[1] - v.cible.z) / RAD;
+    this.azimut = this.azimutLisse = v.azimutLibre >= 180 ? depuis : v.azimut;
     this.hauteur = this.hauteurLisse = v.hauteur;
     this.distance = this.distanceLisse = v.distance;
     const p1 = new THREE.Vector3();
     const q1 = new THREE.Quaternion();
-    this.poseZoom(objet, v.azimut, v.hauteur, v.distance, p1, q1);
+    this.poseZoom(objet, this.azimut, v.hauteur, v.distance, p1, q1);
     this.changerMode('deplacement');
     this.lancerTransition(p1, q1, () => {
       this.changerMode('zoom');
@@ -463,10 +544,10 @@ export class Jeu {
   retour(): void {
     if (this.transition || this.tenu || this.mode !== 'zoom' || !this.objetZoome) return;
     const objet = this.objetZoome;
-    const r = this.regardVers(this.lieu, objet.vue.cible);
+    const r = this.regardVers(this.position, objet.vue.cible);
     const p1 = new THREE.Vector3();
     const q1 = new THREE.Quaternion();
-    this.posePiece(this.lieu, r.lacet, r.tangage, p1, q1);
+    this.posePiece(this.position, r.lacet, r.tangage, p1, q1);
     this.zoomPiece = 1;
     this.manip = null;
     this.changerMode('deplacement');
@@ -630,7 +711,7 @@ export class Jeu {
     }
   }
 
-  private viser(x: number, y: number): { objet?: ObjetInteractif; lieu?: string } {
+  private viser(x: number, y: number): { objet?: ObjetInteractif; lieu?: string; sol?: THREE.Vector3; decor?: { point: THREE.Vector3; normale: THREE.Vector3 | null } } {
     const ndc = new THREE.Vector2((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
     this.rayon.setFromCamera(ndc, this.camera);
     const cibles: THREE.Object3D[] = [this.niveau.groupe, ...this.marques.values()];
@@ -646,22 +727,23 @@ export class Jeu {
         if (o.userData.lieu) return { lieu: o.userData.lieu as string };
         o = o.parent;
       }
-      if (touche.object.name === 'sol') {
-        // Appui sur le sol : le lieu le plus proche du point touché
-        let meilleur: Lieu | null = null;
-        let dMin = 1.1;
-        for (const lieu of this.niveau.lieux) {
-          const d = Math.hypot(lieu.position[0] - touche.point.x, lieu.position[1] - touche.point.z);
-          if (d < dMin) {
-            dMin = d;
-            meilleur = lieu;
-          }
-        }
-        return meilleur ? { lieu: meilleur.id } : {};
-      }
-      return {}; // un mur ou le plafond arrête le regard
+      if (touche.object.name === 'sol') return { sol: touche.point };
+      if (touche.object.name === 'plafond') return {};
+      // Un mur ou un élément du décor sans rien de particulier : on peut aller le voir de près.
+      const normale = touche.face ? touche.face.normal.clone().transformDirection(touche.object.matrixWorld) : null;
+      return { decor: { point: touche.point, normale } };
     }
     return {};
+  }
+
+  /** Se placer devant un point d'un mur ou du décor, et le regarder. */
+  private approcher(point: THREE.Vector3, normale: THREE.Vector3 | null): void {
+    // On recule face à la surface touchée ; si elle est à plat (dessus d'un meuble), vers soi.
+    const d = new THREE.Vector2(normale?.x ?? 0, normale?.z ?? 0);
+    if (d.length() < 0.5) d.set(this.position[0] - point.x, this.position[1] - point.z);
+    if (d.length() < 0.01) d.set(0, 1);
+    d.normalize().multiplyScalar(RECUL_DECOR);
+    this.allerAuPoint(point.x + d.x, point.z + d.y, point);
   }
 
   /** Pièce de l'objet regardé de près qui se trouve sous le doigt. */
@@ -708,7 +790,7 @@ export class Jeu {
     const vise = this.viser(x, y);
     if (vise.objet) {
       this.dernierObjetTouche = { objet: vise.objet, t: performance.now() };
-      if (vise.objet.lieu !== this.lieu.id) {
+      if (!this.aPortee(vise.objet)) {
         this.allerA(vise.objet.lieu);
       } else if (this.enMain) {
         this.utiliserA(this.enMain, x, y);
@@ -716,9 +798,11 @@ export class Jeu {
         this.astucesRestantes--;
         this.ecouteurs.message('Double appui pour regarder de plus près.');
       }
-    } else if (vise.lieu) {
+    } else {
       this.dernierObjetTouche = null;
-      this.allerA(vise.lieu);
+      if (vise.lieu) this.allerA(vise.lieu);
+      else if (vise.sol) this.allerAuPoint(vise.sol.x, vise.sol.z);
+      else if (vise.decor) this.approcher(vise.decor.point, vise.decor.normale);
     }
   }
 
@@ -735,6 +819,8 @@ export class Jeu {
     const objet = vise.objet ?? recent;
     if (objet) this.zoomerSur(objet);
     else if (vise.lieu) this.allerA(vise.lieu);
+    else if (vise.sol) this.allerAuPoint(vise.sol.x, vise.sol.z);
+    else if (vise.decor) this.approcher(vise.decor.point, vise.decor.normale);
   }
 
   // ---------- Pièces qu'on manipule ----------
@@ -981,7 +1067,7 @@ export class Jeu {
       this.ecouteurs.message("Il n'y a rien à faire ici avec ça.");
       return false;
     }
-    if (cible.lieu !== this.lieu.id) {
+    if (!this.aPortee(cible)) {
       this.ecouteurs.message("Approche-toi d'abord.");
       return false;
     }
@@ -1008,7 +1094,7 @@ export class Jeu {
 
   private objetsAvecHalo(): ObjetInteractif[] {
     if (this.mode !== 'piece' || this.tenu || this.sacOuvert) return [];
-    return this.niveau.objets.filter((o) => o.actif && o.lieu === this.lieu.id);
+    return this.niveau.objets.filter((o) => o.actif && this.aPortee(o));
   }
 
   /** En vue rapprochée, ce qu'on peut prendre est entouré d'un halo. */
@@ -1045,8 +1131,7 @@ export class Jeu {
     for (const lieu of this.niveau.lieux) {
       const g = this.marques.get(lieu.id);
       if (!g) continue;
-      const accessible = lieu.accessibleDansLeNoir || this.lumiereAllumee();
-      g.visible = this.mode !== 'zoom' && lieu.id !== this.lieu?.id && accessible;
+      g.visible = this.mode !== 'zoom' && lieu.id !== this.lieu?.id;
     }
   }
 
@@ -1069,7 +1154,9 @@ export class Jeu {
     return {
       mode: this.mode,
       enTransition: this.transition !== null,
-      lieu: this.lieu.id,
+      lieu: this.lieu?.id ?? null,
+      position: [this.position[0], this.position[1]],
+      camera: this.camera.position.toArray(),
       objetZoome: this.objetZoome?.id ?? null,
       lumiere: this.lumiereAllumee(),
       halos: [...this.objetsAvecHalo().map((o) => o.id), ...this.piecesAvecHalo().map((p) => p.id)],
@@ -1116,13 +1203,14 @@ export class Jeu {
     return { x: ((p.x + 1) / 2) * window.innerWidth, y: ((1 - p.y) / 2) * window.innerHeight };
   }
 
-  /** Position à l'écran d'un objet interactif, d'une pièce ou de la marque d'un lieu. */
-  aLEcran(id: string): { x: number; y: number; devant: boolean; derriere: boolean } | null {
+  /** Position à l'écran d'un objet interactif, d'une pièce, de la marque d'un lieu ou d'un point [x, y, z] de la pièce. */
+  aLEcran(id: string | [number, number, number]): { x: number; y: number; devant: boolean; derriere: boolean } | null {
     const objet = this.niveau.objets.find((o) => o.id === id);
-    const piece = this.pieces.get(id);
-    const marque = this.marques.get(id);
+    const piece = typeof id === 'string' ? this.pieces.get(id) : undefined;
+    const marque = typeof id === 'string' ? this.marques.get(id) : undefined;
     const p = new THREE.Vector3();
-    if (piece) p.copy(bornes(piece.objet).centre);
+    if (typeof id !== 'string') p.set(id[0], id[1], id[2]);
+    else if (piece) p.copy(bornes(piece.objet).centre);
     else if (objet) p.copy(objet.vue.cible);
     else if (marque) p.copy(marque.position);
     else return null;

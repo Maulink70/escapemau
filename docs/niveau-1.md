@@ -20,7 +20,7 @@ Pièce rectangulaire d'environ 6 m × 5 m, vue de dessus avec la porte d'entrée
 | T | Tableau (mur de droite) | Un symbole peint | visible après la lumière |
 | — | Fenêtre (mur de gauche) | Faible lueur qui laisse deviner les meubles | — |
 
-Dans la pénombre, seuls B, C et D sont accessibles ; vers la table ou la vitrine, le jeu indique qu'il fait trop sombre.
+**Modifié par Mauro le 11/12/2026** : on se déplace librement partout dans la pièce (sol, meubles, murs), même là où il n'y a rien à faire, et tout est accessible et manipulable dès le début, même dans la pénombre. La colonne « Accessible » ci-dessus ne s'applique donc plus ; la lumière sert à bien voir, surtout les symboles.
 
 ## Les étapes
 

@@ -38,7 +38,24 @@ const etat = (p) => p.evaluate(() => window.__jeu.etat());
 const aLEcran = (p, id) => p.evaluate((i) => window.__jeu.aLEcran(i), id);
 const repos = (p) =>
   p.waitForFunction(() => { const e = window.__jeu.etat(); return !e.enTransition && e.mode !== 'deplacement'; }, null, { timeout: 30000, polling: 100 });
+const loin = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const message = (p) => p.evaluate(() => { const m = document.getElementById('message'); return m.classList.contains('visible') ? m.textContent : ''; });
+
+/**
+ * Deux appuis rapprochés au doigt. Les quatre commandes partent d'un bloc : le navigateur
+ * de test met parfois plus d'une demi-seconde à répondre à chacune.
+ */
+async function doubleAppui(p, x, y) {
+  const cdp = await p.context().newCDPSession(p);
+  const envoyer = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  await Promise.all([
+    envoyer('touchStart', [{ x, y, id: 0 }]),
+    envoyer('touchEnd', []),
+    envoyer('touchStart', [{ x, y, id: 0 }]),
+    envoyer('touchEnd', []),
+  ]);
+  await cdp.detach();
+}
 
 /** Fait glisser le regard jusqu'à ce que l'objet ou la marque soit bien à l'écran. */
 async function tournerVers(p, id) {
@@ -88,12 +105,52 @@ async function scenarioOrdinateur(navigateur) {
   verifier('on peut se retourner à 360°', Math.abs(e.lacet - avant) > Math.PI * 2, `(${(e.lacet - avant).toFixed(2)} rad)`);
   await p.evaluate(() => window.__jeu.recommencer());
 
-  // Pénombre : la table est inaccessible
+  // Pénombre : on peut aller partout, tout est actif
   let pos = await aLEcran(p, 'coffret');
   await p.mouse.click(pos.x, pos.y);
-  await p.waitForTimeout(500);
+  await repos(p);
   e = await etat(p);
-  verifier('dans la pénombre, on ne peut pas aller à la table', e.lieu === 'A' && /trop sombre/.test(await message(p)));
+  verifier('dans la pénombre aussi, un clic sur le coffret mène à la table', e.lieu === 'E' && e.halos.includes('coffret') && !/sombre/.test(await message(p)), JSON.stringify([e.lieu, e.halos]));
+
+  // Marche libre : un clic sur le sol, n'importe où
+  await p.evaluate(() => window.__jeu.recommencer());
+  pos = await tournerVers(p, [1.2, 0, 1.9]);
+  await p.mouse.click(pos.x, pos.y);
+  await repos(p);
+  e = await etat(p);
+  verifier("un clic sur le sol mène à l'endroit touché", loin(e.position, [1.2, 1.9]) < 0.15 && e.lieu === null && e.mode === 'piece', JSON.stringify(e.position));
+  verifier("là où il n'y a rien à faire : aucun halo", e.halos.length === 0, JSON.stringify(e.halos));
+
+  // On ne traverse pas la table : le trajet la contourne
+  await p.evaluate(() => window.__jeu.allerA('A')); await repos(p);
+  await p.evaluate(() => window.__jeu.allerAuPoint(0, -1.3));
+  let auPlusPres = 9;
+  for (let i = 0; i < 200; i++) {
+    e = await etat(p);
+    auPlusPres = Math.min(auPlusPres, Math.max(Math.abs(e.camera[0]) - 0.525, Math.abs(e.camera[2]) - 0.36));
+    if (!e.enTransition && e.mode === 'piece') break;
+    await p.waitForTimeout(40);
+  }
+  verifier('pour passer derrière la table, on la contourne', loin(e.position, [0, -1.3]) < 0.05 && auPlusPres > 0.3, `au plus près : ${auPlusPres.toFixed(2)} m`);
+  verifier('derrière la table, le coffret est à portée', e.halos.includes('coffret'), JSON.stringify(e.halos));
+
+  // Un point dans un meuble : on s'arrête au bord
+  await p.evaluate(() => window.__jeu.allerAuPoint(0, 0)); await repos(p);
+  e = await etat(p);
+  verifier("on ne peut pas se tenir dans un meuble : on s'arrête à côté", Math.abs(e.position[0]) >= 0.92 || Math.abs(e.position[1]) >= 0.75, JSON.stringify(e.position));
+  await p.evaluate(() => window.__jeu.allerAuPoint(-9, 9)); await repos(p);
+  e = await etat(p);
+  verifier('ni dans un mur', e.position[0] >= -2.61 && e.position[1] <= 2.11, JSON.stringify(e.position));
+
+  // Un clic sur le décor (la fenêtre) : on va se placer devant
+  await p.evaluate(() => window.__jeu.allerA('E')); await repos(p);
+  pos = await tournerVers(p, [-2.96, 1.6, 0.15]);
+  await p.mouse.click(pos.x, pos.y);
+  await repos(p);
+  e = await etat(p);
+  pos = await aLEcran(p, [-2.96, 1.6, 0.15]);
+  verifier('un clic sur la fenêtre : on va se placer devant et on la regarde', loin(e.position, [-2.0, 0.15]) < 0.25 && e.lieu === null && Math.abs(pos.x - 640) < 60 && Math.abs(pos.y - 360) < 60, JSON.stringify([e.position, pos]));
+  await p.evaluate(() => window.__jeu.recommencer());
 
   // Déplacement par clic sur la marque au sol du bureau
   pos = await tournerVers(p, 'B');
@@ -178,8 +235,14 @@ async function scenarioTelephone(navigateur) {
   await repos(p);
   let e = await etat(p);
   verifier("un appui sur la marque mène à l'interrupteur", e.lieu === 'D' && e.halos.includes('interrupteur'));
+  pos = await tournerVers(p, [1.0, 0, 0.6]);
+  await p.touchscreen.tap(pos.x, pos.y);
+  await repos(p);
+  e = await etat(p);
+  verifier("un appui sur le sol mène à l'endroit touché", loin(e.position, [1.0, 0.6]) < 0.15 && e.lieu === null, JSON.stringify(e.position));
+  await p.evaluate(() => window.__jeu.allerA('D')); await repos(p);
   pos = await tournerVers(p, 'interrupteur');
-  await p.touchscreen.tap(pos.x, pos.y); await p.waitForTimeout(90); await p.touchscreen.tap(pos.x, pos.y);
+  await doubleAppui(p, pos.x, pos.y);
   await p.waitForFunction(() => window.__jeu.etat().mode === 'zoom', null, { timeout: 30000 });
   verifier("double appui : vue rapprochée de l'interrupteur", (await etat(p)).objetZoome === 'interrupteur');
   await p.tap('#btn-retour');

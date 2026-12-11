@@ -1,6 +1,7 @@
 // Description d'un niveau, séparée du moteur : ajouter un niveau = écrire un
 // fichier de ce genre, sans toucher au moteur.
 import * as THREE from 'three';
+import type { Rectangle } from '../moteur/chemin';
 
 /** Endroit de la pièce où le joueur peut se rendre. */
 export interface Lieu {
@@ -10,8 +11,6 @@ export interface Lieu {
   position: [number, number];
   /** Point regardé en arrivant. */
   regard: THREE.Vector3;
-  /** Vrai si on peut s'y rendre dans la pénombre. */
-  accessibleDansLeNoir: boolean;
 }
 
 /** Vue rapprochée d'un objet : la caméra tourne autour de lui. */
@@ -152,7 +151,10 @@ export interface Niveau {
   lieux: Lieu[];
   lieuDeDepart: string;
   objets: ObjetInteractif[];
-  /** Meubles et zones qui, touchés, mènent à un lieu. */
+  /** Le sol de la pièce, vu de dessus : on peut marcher partout dessus… */
+  sol: Rectangle;
+  /** … sauf à travers les meubles (leur emprise au sol). */
+  obstacles: Rectangle[];
   hauteurDesYeux: number;
   /** Allume ou éteint la lumière principale (0 = pénombre, 1 = allumé). */
   reglerLumiere(niveau: number): void;
