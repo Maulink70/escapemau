@@ -249,7 +249,9 @@ Contenu à définir avec Mauro.
   - Non vérifiable dans la session : **l'agrément des sons** (on ne les entend pas ici) et la fluidité réelle selon la qualité choisie. À juger par Mauro sur ses appareils.
   - Volumes réglés par la mesure (`outils/niveaux-sonores.cjs`) : crêtes entre 0,13 (pas) et 0,55 (porte, serrure, objet posé) ; ambiance et tic-tac nettement en dessous des bruitages ; son coupé : plus rien ne sort.
   - Tests : `outils/tests/aides.e2e.cjs` (54 vérifications), ajouté à `npm test` ; `npm run build` ; `npm test` = socle 41 sur 41 + sac 69 sur 69 + niveau 67 sur 67 + aides 54 sur 54 (les trois premiers passés avant le dernier réglage des volumes, qui ne touche que des nombres dans `sons.ts` ; le test des aides repassé après).
-- **Prochaine action** : une seule mise en ligne (sac refait + livraison 4), puis essai par Mauro sur tablette, téléphone et PC.
+- **Sac refait et livraison 4 en ligne le 11/12/2026** (commit `179a70b` fusionné dans `main` par avance rapide, sans pull request ; 5e déploiement du jour pour ce projet). Vérifiés en production par un seul contrôle, au doigt en taille tablette : version affichée, leçon « Fais glisser ton doigt… », son en marche avec l'ambiance, une piste demandée (« Indices utilisés : 1 »), qualité basse appliquée depuis la pause, sac ouvert en rangée de carrés, objet venu devant les yeux d'un appui sur son carré, aucune erreur JS.
+- **L'étape 1 (maquette jouable du niveau 1) est complète.** Prochaine action : essai par Mauro sur tablette, téléphone et PC (surtout : les sons à l'oreille, le geste « attraper et emporter » au doigt, la fluidité selon la qualité), puis ses retouches en un lot ; ensuite l'étape 2 (habillage Blender, session locale sur le PC) et le choix web ou Unreal.
+- À savoir pour les tests : `serveur.kill()` n'arrête que le lanceur `npx` ; le serveur `vite preview` qu'il a démarré reste ouvert sur le port 4173 après un test. Le test suivant s'en sert sans souci (il sert le même dossier `dist/`), mais il faut l'arrêter à la main en fin de session (`ps` puis `kill` de son numéro).
 
 ## 11. Problèmes connus
 
