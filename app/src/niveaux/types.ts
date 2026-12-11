@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import type { Rectangle } from '../moteur/chemin';
 import type { Symbole } from '../moteur/formes';
+import type { NomSon } from '../moteur/sons';
 
 /** Endroit de la pièce où le joueur peut se rendre. */
 export interface Lieu {
@@ -58,8 +59,10 @@ export type AxeRotation = 'x' | 'y' | 'z';
 export interface Moteur {
   allumer(allume: boolean): void;
   message(texte: string): void;
-  /** Petit choc dans les doigts (vibration) quand un mécanisme s'enclenche. */
+  /** Petit choc dans les doigts (vibration) et bruit sec quand un mécanisme s'enclenche. */
   declic(force?: 'leger' | 'fort'): void;
+  /** Joue un bruitage (dans `delai` secondes). */
+  son(nom: NomSon, delai?: number): void;
   /** À appeler quand le niveau a montré, caché ou changé quelque chose. */
   rafraichir(): void;
   /** Inscrit un indice dans le carnet (une seule fois). */
@@ -199,6 +202,14 @@ export interface Sortie {
   regard: THREE.Vector3;
 }
 
+/** L'aide d'une étape : une piste vague, une piste précise, puis la solution. */
+export interface Indice {
+  etape: string;
+  /** Ce que le joueur cherche à faire à cette étape, en quelques mots. */
+  titre: string;
+  paliers: [string, string, string];
+}
+
 export interface Niveau {
   numero: number;
   titre: string;
@@ -222,6 +233,11 @@ export interface Niveau {
   sortie: Sortie;
   /** Animations propres au niveau (portes, engrenages…), à chaque image. */
   avancer?(dt: number, moteur: Moteur): void;
+  /**
+   * L'aide pour l'étape où en est le joueur (`null` quand il n'y a plus rien à trouver).
+   * Les trois paliers vont de la piste vague à la solution.
+   */
+  indice(contexte: { sac: string[]; lumiere: boolean }): Indice | null;
   /** Ce que le niveau retient en plus des pièces et du sac. */
   sauver(): Record<string, number | boolean>;
   restaurer(propre: Record<string, number | boolean>): void;

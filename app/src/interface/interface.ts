@@ -1,10 +1,11 @@
 // Interface posée par-dessus la scène : choix du joueur, accueil, niveaux,
 // pause, fin de niveau, bouton retour, messages, sac, carnet, objet tenu
 // devant les yeux, menu de test caché. Elle tient aussi la sauvegarde.
-import type { EtatExamen, EtatSac, Jeu, Mode, ResultatNiveau } from '../moteur/jeu';
+import type { EtatExamen, EtatIndice, EtatSac, Geste, Jeu, Mode, Qualite, ResultatNiveau } from '../moteur/jeu';
 import { imageSymbole } from '../moteur/formes';
 import type { EntreeCarnet, ObjetInteractif } from '../niveaux/types';
 import { Sauvegarde, duree } from '../sauvegarde';
+import { Gestes } from './gestes';
 import { SacUI } from './sac';
 
 declare const __VERSION__: string;
@@ -48,10 +49,13 @@ export class Interface {
   private descriptionExamen = el<HTMLParagraphElement>('examen-description');
   private btnSac = el<HTMLButtonElement>('btn-sac');
   private btnCarnet = el<HTMLButtonElement>('btn-carnet');
+  private btnIndice = el<HTMLButtonElement>('btn-indice');
+  private panneauIndices = el<HTMLDivElement>('indices');
   private bulleCarnet = el<HTMLDivElement>('carnet-bulle');
   private btnRecommencer = el<HTMLButtonElement>('btn-recommencer');
   private sacUI = new SacUI();
   private sauvegarde = new Sauvegarde();
+  private gestes = new Gestes(el('geste'), (geste) => this.sauvegarde.apprendreGeste(geste));
   private modeCourant: Mode = 'piece';
   private examenCourant: EtatExamen | null = null;
   private sacOuvert = false;
@@ -101,6 +105,30 @@ export class Interface {
       this.ecranAccueil();
     });
 
+    // Réglages de l'appareil : son et qualité de l'image.
+    const reglages = this.sauvegarde.reglages();
+    // Le son est en marche d'office : on ne touche à rien tant qu'il n'a pas été coupé.
+    if (!reglages.son) jeu.sons.activer(false);
+    if (reglages.qualite !== 'auto') jeu.reglerQualite(reglages.qualite);
+    for (const bouton of el('choix-son').querySelectorAll('button')) {
+      bouton.addEventListener('click', () => {
+        const son = bouton.dataset.son === '1';
+        this.sauvegarde.regler({ son });
+        jeu.sons.activer(son);
+        if (son) jeu.sons.jouer('declic');
+        this.majReglages();
+      });
+    }
+    for (const bouton of el('choix-qualite').querySelectorAll('button')) {
+      bouton.addEventListener('click', () => {
+        const qualite = bouton.dataset.qualite as Qualite;
+        this.sauvegarde.regler({ qualite });
+        jeu.reglerQualite(qualite);
+        this.majReglages();
+      });
+    }
+    this.majReglages();
+
     // Fin de niveau
     el('btn-fin-niveaux').addEventListener('click', () => this.ecranNiveaux());
     el('btn-fin-rejouer').addEventListener('click', () => this.lancerNiveau(true));
@@ -113,6 +141,14 @@ export class Interface {
     this.panneauCarnet.addEventListener('click', (e) => {
       if (e.target === this.panneauCarnet) this.fermerCarnet();
     });
+    this.btnIndice.addEventListener('click', () => this.ouvrirIndices());
+    el('indices-fermer').addEventListener('click', () => this.fermerIndices());
+    this.panneauIndices.addEventListener('click', (e) => {
+      if (e.target === this.panneauIndices) this.fermerIndices();
+    });
+    el('indices-suivant').addEventListener('click', () => this.pisteSuivante(false));
+    el('indices-oui').addEventListener('click', () => this.pisteSuivante(true));
+    el('indices-non').addEventListener('click', () => this.afficherIndices(jeu.indice()));
     this.sacUI.brancher(jeu);
     jeu.annoncer();
     jeu.suspendre(true);
@@ -121,6 +157,7 @@ export class Interface {
     window.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       if (!this.panneauCarnet.hidden) this.fermerCarnet();
+      else if (!this.panneauIndices.hidden) this.fermerIndices();
       else if (!this.pause.hidden) this.fermerPause();
       else if (!this.enJeu || this.modeCourant === 'fin') return;
       else if (this.sacOuvert || this.examenCourant || jeu.etat().mode === 'zoom' || jeu.etat().porte) jeu.revenir();
@@ -130,8 +167,20 @@ export class Interface {
     // La partie s'enregistre toute seule : régulièrement, et quand on quitte le jeu des yeux.
     window.setInterval(() => {
       if (!this.enJeu) return;
-      this.chrono.textContent = duree(jeu.etat().temps);
+      const etat = jeu.etat();
+      this.chrono.textContent = duree(etat.temps);
       if (document.hidden) return;
+      this.gestes.tic({
+        mode: etat.mode,
+        halos: etat.halos.length,
+        libre:
+          this.pause.hidden &&
+          this.panneauCarnet.hidden &&
+          this.panneauIndices.hidden &&
+          !this.examenCourant &&
+          !etat.porte &&
+          !this.sacOuvert,
+      });
       this.compteSauvegarde = (this.compteSauvegarde + 1) % 10;
       if (this.compteSauvegarde === 0) this.enregistrer();
     }, 500);
@@ -294,6 +343,7 @@ export class Interface {
     this.enJeu = true;
     this.chrono.textContent = duree(this.jeu.etat().temps);
     this.jeu.suspendre(false);
+    this.gestes.demarrer(this.sauvegarde.gestes());
     this.pleinEcranSurTelephone();
   }
 
@@ -302,6 +352,8 @@ export class Interface {
     this.jeu.suspendre(true);
     this.pause.hidden = true;
     this.panneauCarnet.hidden = true;
+    this.panneauIndices.hidden = true;
+    this.gestes.arreter();
     this.hud.hidden = true;
     this.menuTest.hidden = true;
   }
@@ -352,6 +404,7 @@ export class Interface {
     this.jeu.suspendre(true);
     el('pause-temps').textContent = `Temps de jeu : ${duree(this.jeu.etat().temps)}`;
     this.reposerRecommencer();
+    this.majReglages();
     this.pause.hidden = false;
     this.enregistrer();
   }
@@ -359,6 +412,21 @@ export class Interface {
   private fermerPause(): void {
     this.pause.hidden = true;
     if (this.enJeu) this.jeu.suspendre(false);
+  }
+
+  /** Les boutons de réglage de la pause montrent ce qui est choisi. */
+  private majReglages(): void {
+    const reglages = this.sauvegarde.reglages();
+    for (const bouton of el('choix-son').querySelectorAll('button')) {
+      const choisi = (bouton.dataset.son === '1') === reglages.son;
+      bouton.classList.toggle('choisi', choisi);
+      bouton.setAttribute('aria-pressed', String(choisi));
+    }
+    for (const bouton of el('choix-qualite').querySelectorAll('button')) {
+      const choisi = bouton.dataset.qualite === reglages.qualite;
+      bouton.classList.toggle('choisi', choisi);
+      bouton.setAttribute('aria-pressed', String(choisi));
+    }
   }
 
   private reposerRecommencer(): void {
@@ -445,6 +513,12 @@ export class Interface {
     const occupe = this.examenCourant !== null;
     this.btnSac.hidden = occupe;
     this.btnCarnet.hidden = occupe;
+    this.btnIndice.hidden = occupe;
+  }
+
+  /** Le joueur vient de faire un geste : la leçon correspondante n'a plus lieu d'être. */
+  geste(nom: Geste): void {
+    this.gestes.fait(nom);
   }
 
   // ---------- Carnet ----------
@@ -492,6 +566,66 @@ export class Interface {
 
   private fermerCarnet(): void {
     this.panneauCarnet.hidden = true;
+  }
+
+  // ---------- Indices ----------
+
+  private ouvrirIndices(): void {
+    if (!this.enJeu || this.modeCourant === 'fin') return;
+    this.afficherIndices(this.jeu.indice());
+    this.panneauIndices.hidden = false;
+  }
+
+  private fermerIndices(): void {
+    this.panneauIndices.hidden = true;
+  }
+
+  /** Demande la piste suivante ; avant la solution, le jeu pose d'abord la question. */
+  private pisteSuivante(confirme: boolean): void {
+    const etat = this.jeu.indice();
+    if (!etat || etat.reste === 0) return;
+    if (etat.solutionEnsuite && !confirme) {
+      el('indices-question').hidden = false;
+      el('indices-suivant').hidden = true;
+      el('indices-question').scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    this.afficherIndices(this.jeu.demanderIndice());
+    const liste = el('indices-liste');
+    liste.lastElementChild?.scrollIntoView({ block: 'nearest' });
+  }
+
+  private afficherIndices(etat: EtatIndice | null): void {
+    const liste = el('indices-liste');
+    const suivant = el<HTMLButtonElement>('indices-suivant');
+    const fin = el('indices-fin');
+    liste.textContent = '';
+    el('indices-question').hidden = true;
+    if (!etat) {
+      el('indices-etape').textContent = '';
+      fin.textContent = 'Il n\'y a plus rien à chercher ici.';
+      fin.hidden = false;
+      suivant.hidden = true;
+      el('indices-compte').textContent = '';
+      return;
+    }
+    el('indices-etape').textContent = etat.titre;
+    this.panneauIndices.dataset.etape = etat.etape;
+    etat.vus.forEach((texte, i) => {
+      const piste = balise('div', i === 2 ? 'piste solution' : 'piste');
+      piste.append(balise('small', '', i === 2 ? 'Solution' : `Piste ${i + 1}`), balise('p', '', texte));
+      liste.append(piste);
+    });
+    suivant.hidden = etat.reste === 0;
+    suivant.textContent =
+      etat.vus.length === 0 ? 'Voir une piste' : etat.solutionEnsuite ? 'Voir la solution' : 'Voir une piste plus précise';
+    fin.hidden = etat.reste > 0 && etat.vus.length > 0;
+    fin.textContent =
+      etat.vus.length === 0
+        ? 'Bloqué ? Chaque étape a trois pistes : une vague, une plus précise, puis la solution.'
+        : 'Tu as vu toute l\'aide de cette étape.';
+    const n = etat.total;
+    el('indices-compte').textContent = n === 0 ? 'Aucun indice utilisé pour l\'instant.' : `Indices utilisés : ${n}`;
   }
 
   // ---------- Menu de test ----------
@@ -559,7 +693,7 @@ export class Interface {
     window.setInterval(() => {
       if (this.menuTest.hidden) return;
       const e = this.jeu.etat();
-      infos.textContent = `${e.imagesParSeconde} images/s · finesse ${e.ratioPixels.toFixed(2)} · lieu ${e.lieu ?? 'libre'} · ${e.mode}`;
+      infos.textContent = `${e.imagesParSeconde} images/s · finesse ${e.ratioPixels.toFixed(2)} (${e.qualite}) · lieu ${e.lieu ?? 'libre'} · ${e.mode} · son : ${e.sons.derniers.at(-1) ?? 'aucun'}`;
     }, 500);
   }
 }

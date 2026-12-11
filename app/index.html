@@ -43,6 +43,19 @@
         <span id="carnet-nouveau" hidden>!</span>
       </button>
       <div id="carnet-bulle" role="status" aria-live="polite"></div>
+      <!-- Les indices : trois pistes par étape, de la plus vague à la solution -->
+      <button id="btn-indice" aria-label="Demander un indice">
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M24 5a14 14 0 0 0-8 25.5V35h16v-4.5A14 14 0 0 0 24 5z" fill="currentColor" />
+          <path d="M18 39h12M20 44h8" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
+          <path d="M24 30v-9m-4-3 4 3 4-3" fill="none" stroke="#1a1408" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+      <!-- Apprentissage des gestes : un petit dessin animé et une phrase, au bon moment -->
+      <div id="geste" hidden>
+        <div class="geste-dessin" aria-hidden="true"><i></i><i></i></div>
+        <p role="status" aria-live="polite"></p>
+      </div>
       <!-- Objet tenu devant les yeux (pris dans le décor ou sorti du sac) -->
       <p id="examen-description" hidden></p>
       <div id="examen-actions" hidden>
@@ -60,6 +73,27 @@
         </div>
         <p id="carnet-vide" class="note">Rien de noté pour l'instant. Ce que tu remarques d'important s'inscrit ici tout seul.</p>
         <div id="carnet-liste"></div>
+      </div>
+    </div>
+
+    <div id="indices" class="ecran" hidden>
+      <div class="carte-accueil carte-carnet">
+        <div class="sac-titre">
+          <h2>Indices</h2>
+          <button id="indices-fermer" aria-label="Fermer les indices">×</button>
+        </div>
+        <p id="indices-etape" class="sous-titre"></p>
+        <div id="indices-liste"></div>
+        <p id="indices-fin" class="note" hidden></p>
+        <div id="indices-question" hidden>
+          <p>Voir la solution ?</p>
+          <div class="deux-boutons">
+            <button id="indices-non" class="bouton-secondaire">Non, je cherche encore</button>
+            <button id="indices-oui" class="bouton-principal">Oui, montre-la</button>
+          </div>
+        </div>
+        <button id="indices-suivant" class="bouton-principal"></button>
+        <p id="indices-compte" class="note"></p>
       </div>
     </div>
 
@@ -108,6 +142,22 @@
         <h2>Pause</h2>
         <p id="pause-temps" class="sous-titre"></p>
         <button id="btn-reprendre" class="bouton-principal">Reprendre</button>
+        <div class="reglage">
+          <span id="titre-son">Son</span>
+          <div class="choix" id="choix-son" role="group" aria-labelledby="titre-son">
+            <button data-son="1">Oui</button>
+            <button data-son="0">Non</button>
+          </div>
+        </div>
+        <div class="reglage">
+          <span id="titre-qualite">Qualité de l'image</span>
+          <div class="choix" id="choix-qualite" role="group" aria-labelledby="titre-qualite">
+            <button data-qualite="auto">Auto</button>
+            <button data-qualite="basse">Basse</button>
+            <button data-qualite="moyenne">Moyenne</button>
+            <button data-qualite="haute">Haute</button>
+          </div>
+        </div>
         <button id="btn-recommencer" class="bouton-secondaire">Recommencer le niveau</button>
         <button id="btn-accueil" class="bouton-secondaire">Retour à l'accueil</button>
         <p id="version-pause" class="version"></p>

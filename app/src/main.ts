@@ -16,6 +16,7 @@ const jeu = new Jeu(canvas, creerNiveau1, {
   carnet: (entrees, nouvelle) => ui.carnet(entrees, nouvelle),
   changement: () => ui.changement(),
   fin: (resultat) => ui.fin(resultat),
+  geste: (nom) => ui.geste(nom),
 });
 
 // Nouvelle version : jamais de rechargement en pleine partie, un bouton à l'accueil.

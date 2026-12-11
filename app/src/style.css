@@ -216,7 +216,7 @@ body {
 #sac {
   position: absolute;
   left: calc(max(12px, env(safe-area-inset-left)) + 78px);
-  right: calc(max(12px, env(safe-area-inset-right)) + 80px);
+  right: calc(max(12px, env(safe-area-inset-right)) + 148px);
   bottom: max(12px, env(safe-area-inset-bottom));
   pointer-events: none;
 }
@@ -240,7 +240,8 @@ body {
   color: var(--laiton);
 }
 
-#carnet-fermer {
+#carnet-fermer,
+#indices-fermer {
   width: 56px;
   height: 56px;
   font-size: 34px;
@@ -339,7 +340,8 @@ body {
   opacity: 0.85;
 }
 
-#btn-carnet {
+#btn-carnet,
+#btn-indice {
   position: absolute;
   right: max(12px, env(safe-area-inset-right));
   bottom: max(12px, env(safe-area-inset-bottom));
@@ -355,11 +357,17 @@ body {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
 }
 
-#btn-carnet:active {
+#btn-indice {
+  right: calc(max(12px, env(safe-area-inset-right)) + 68px);
+}
+
+#btn-carnet:active,
+#btn-indice:active {
   background: #2a2318;
 }
 
-#btn-carnet svg {
+#btn-carnet svg,
+#btn-indice svg {
   width: 100%;
   height: 100%;
   display: block;
@@ -381,7 +389,7 @@ body {
 
 #carnet-bulle {
   position: absolute;
-  right: calc(max(12px, env(safe-area-inset-right)) + 70px);
+  right: calc(max(12px, env(safe-area-inset-right)) + 138px);
   bottom: calc(max(12px, env(safe-area-inset-bottom)) + 10px);
   max-width: min(60vw, 340px);
   padding: 9px 14px;
@@ -445,6 +453,322 @@ body {
   margin: 4px 0 0;
   font-size: 16px;
   line-height: 1.35;
+}
+
+/* ---------- Indices ---------- */
+
+#indices-etape {
+  margin: 10px 0 4px;
+  color: var(--laiton);
+}
+
+#indices-liste .piste {
+  padding: 10px 0;
+  border-top: 1px solid var(--bord);
+}
+
+#indices-liste .piste small {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 14px;
+  letter-spacing: 0.5px;
+  color: var(--texte-doux);
+}
+
+#indices-liste .piste p {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+#indices-liste .piste.solution p {
+  color: var(--laiton);
+}
+
+#indices-question {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--bord);
+  text-align: center;
+}
+
+#indices-question p {
+  margin: 0;
+  font-size: 20px;
+}
+
+#indices-liste {
+  text-align: left;
+}
+
+.deux-boutons {
+  display: flex;
+  gap: 10px;
+}
+
+.deux-boutons button {
+  flex: 1;
+  font-size: 17px;
+}
+
+#indices-compte {
+  text-align: center;
+}
+
+/* ---------- Réglages de la pause ---------- */
+
+.reglage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 17px;
+  text-align: left;
+}
+
+.choix {
+  display: flex;
+  flex: none;
+  border: 1px solid var(--bord);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.choix button {
+  min-height: 44px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--texte);
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--bord);
+  cursor: pointer;
+}
+
+.choix button:first-child {
+  border-left: 0;
+}
+
+.choix button.choisi {
+  color: #1a1408;
+  background: var(--laiton);
+}
+
+/* ---------- Apprentissage des gestes ---------- */
+
+#geste {
+  position: absolute;
+  top: calc(max(20px, env(safe-area-inset-top)) + 46px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: min(88vw, 520px);
+  padding: 10px 18px 10px 12px;
+  background: rgba(20, 16, 10, 0.86);
+  border: 1px solid var(--laiton-sombre);
+  border-radius: 16px;
+  animation: geste-arrive 0.4s ease-out;
+}
+
+#geste[hidden] {
+  display: none;
+}
+
+#geste p {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.3;
+}
+
+#geste.fait {
+  border-color: var(--laiton);
+  opacity: 0;
+  transition: opacity 0.5s 0.2s;
+}
+
+.geste-dessin {
+  position: relative;
+  flex: none;
+  width: 84px;
+  height: 48px;
+}
+
+.geste-dessin i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  background: var(--laiton);
+  border-radius: 50%;
+  box-shadow: 0 0 0 5px rgba(227, 191, 106, 0.22);
+}
+
+.geste-dessin i:nth-child(2) {
+  display: none;
+}
+
+/* Regarder : le doigt glisse d'un côté à l'autre. */
+.geste-dessin[data-geste='regarder'] i {
+  animation: geste-glisse 1.8s ease-in-out infinite;
+}
+
+/* Marcher : un appui. */
+.geste-dessin[data-geste='marcher'] i {
+  animation: geste-appui 1.5s ease-out infinite;
+}
+
+/* Regarder de près : deux appuis rapprochés. */
+.geste-dessin[data-geste='zoomer'] i {
+  animation: geste-double 1.7s ease-out infinite;
+}
+
+/* Tourner autour et s'approcher : deux doigts qui s'écartent (ou la molette). */
+.geste-dessin[data-geste='approcher'][data-outil='doigt'] i {
+  display: block;
+  animation: geste-ecarte-gauche 1.8s ease-in-out infinite;
+}
+
+.geste-dessin[data-geste='approcher'][data-outil='doigt'] i:nth-child(2) {
+  animation-name: geste-ecarte-droite;
+}
+
+.geste-dessin[data-geste='approcher'][data-outil='souris'] i {
+  width: 26px;
+  height: 40px;
+  margin: -20px 0 0 -13px;
+  background: transparent;
+  border: 2px solid var(--laiton);
+  border-radius: 13px;
+  box-shadow: none;
+}
+
+.geste-dessin[data-geste='approcher'][data-outil='souris'] i:nth-child(2) {
+  display: block;
+  width: 4px;
+  height: 10px;
+  margin: -14px 0 0 -2px;
+  background: var(--laiton);
+  border: 0;
+  border-radius: 2px;
+  animation: geste-molette 1.2s ease-in-out infinite;
+}
+
+/* Ressortir : une flèche vers l'arrière. */
+.geste-dessin[data-geste='retour'] i {
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -4px;
+  background: transparent;
+  border: solid var(--laiton);
+  border-width: 0 0 4px 4px;
+  border-radius: 2px;
+  box-shadow: none;
+  transform: rotate(45deg);
+  animation: geste-recule 1.4s ease-in-out infinite;
+}
+
+@keyframes geste-arrive {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+}
+
+@keyframes geste-glisse {
+  0%,
+  100% {
+    transform: translateX(-26px);
+  }
+  50% {
+    transform: translateX(26px);
+  }
+}
+
+@keyframes geste-appui {
+  0%,
+  55%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 5px rgba(227, 191, 106, 0.22);
+  }
+  18% {
+    transform: scale(0.72);
+    box-shadow: 0 0 0 0 rgba(227, 191, 106, 0.5);
+  }
+  40% {
+    transform: scale(1);
+    box-shadow: 0 0 0 16px rgba(227, 191, 106, 0);
+  }
+}
+
+@keyframes geste-double {
+  0%,
+  22%,
+  44%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 5px rgba(227, 191, 106, 0.22);
+  }
+  11%,
+  33% {
+    transform: scale(0.7);
+    box-shadow: 0 0 0 12px rgba(227, 191, 106, 0.12);
+  }
+}
+
+@keyframes geste-ecarte-gauche {
+  0%,
+  100% {
+    transform: translateX(-8px);
+  }
+  55%,
+  75% {
+    transform: translateX(-30px);
+  }
+}
+
+@keyframes geste-ecarte-droite {
+  0%,
+  100% {
+    transform: translateX(8px);
+  }
+  55%,
+  75% {
+    transform: translateX(30px);
+  }
+}
+
+@keyframes geste-molette {
+  0%,
+  100% {
+    transform: translateY(4px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes geste-recule {
+  0%,
+  100% {
+    transform: translateX(8px) rotate(45deg);
+  }
+  50% {
+    transform: translateX(-8px) rotate(45deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #geste,
+  .geste-dessin i {
+    animation: none !important;
+  }
 }
 
 /* Scène de fin : plus de boutons, puis le noir monte. */
@@ -800,7 +1124,32 @@ body.scene-de-fin #fondu {
   }
   #sac {
     left: calc(max(12px, env(safe-area-inset-left)) + 66px);
-    right: calc(max(12px, env(safe-area-inset-right)) + 70px);
+    right: calc(max(12px, env(safe-area-inset-right)) + 134px);
+  }
+  #btn-carnet,
+  #btn-indice {
+    width: 58px;
+    height: 58px;
+    padding: 10px;
+  }
+  #btn-indice {
+    right: calc(max(12px, env(safe-area-inset-right)) + 66px);
+  }
+  #geste {
+    top: calc(max(20px, env(safe-area-inset-top)) + 38px);
+    padding: 6px 14px 6px 8px;
+  }
+  #geste p {
+    font-size: 15.5px;
+  }
+  .geste-dessin {
+    height: 38px;
+  }
+  .reglage {
+    margin-top: 8px;
+  }
+  .choix button {
+    min-height: 40px;
   }
   #sac-grille {
     gap: 6px;
@@ -821,7 +1170,8 @@ body.scene-de-fin #fondu {
   .sac-titre h2 {
     font-size: 22px;
   }
-  #carnet-fermer {
+  #carnet-fermer,
+#indices-fermer {
     width: 46px;
     height: 46px;
     font-size: 28px;

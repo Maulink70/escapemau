@@ -67,4 +67,13 @@ La tasse et la peluche ne vont pas dans le sac (choix de Mauro du 11/12/2026) : 
 
 ## Indices (trois paliers par étape)
 
-À rédiger à la livraison 4 de l'étape 1.
+Rédigés à la livraison 4 (11/12/2026) ; le texte exact est dans `app/src/niveaux/niveau1.ts` (`INDICES`). Le jeu propose l'aide de l'étape où en est le joueur ; avant la solution, il demande « Voir la solution ? ».
+
+| Étape (quand) | Piste vague | Piste précise | Solution |
+|---|---|---|---|
+| **Y voir plus clair** (lumière éteinte, cadran pas réglé) | Un interrupteur est au mur, à droite de l'entrée, mais il lui manque quelque chose. | Il manque sa manette, en deux morceaux : fouiller le bureau et l'étagère. | Poignée (tiroir du bureau) + tige (étagère), glissées l'une sur l'autre dans le sac → manette, à poser sur l'interrupteur, puis appuyer dessus. |
+| **Le cadran du coffret** (cadran pas réglé) | Les bons symboles ne sont pas sur le coffret : ils sont cachés ailleurs dans la pièce. | Une tasse, une peluche et un tableau cachent chacun un symbole ; pour la tasse, regarder au fond. | Anneau extérieur : lune ; anneau du milieu : étoile ; anneau du centre : œil, sous la petite pointe. |
+| **Le mécanisme du coffret** (cadran réglé, roues pas posées) | Le cadran a libéré quelque chose ; il manque des pièces à l'arrière. | Un engrenage dans le petit tiroir du côté droit du coffret, un autre dans la vitrine. | Prendre les deux engrenages (loquet de la vitrine à soulever), regarder le coffret par l'arrière et glisser chaque roue dessus. |
+| **Ouvrir le coffret** (roues posées) | Le mécanisme est complet, il reste à le mettre en mouvement. | Une manivelle dépasse sur le côté gauche du coffret. | Tourner la manivelle jusqu'à ce que le couvercle soit levé. |
+| **La clé** (couvercle levé) | Ce que contient le coffret ouvre autre chose. | Une clé va dans une serrure ; il y a une porte au fond de la pièce. | Prendre la clé, aller à la porte du fond, glisser la clé sur la serrure. |
+| **La porte du fond** (clé dans la serrure) | La clé est en place, mais la porte est toujours fermée. | Une clé, ça se tourne. | Regarder la serrure de près et appuyer sur la clé. |

@@ -24,6 +24,7 @@ import {
   type EntreeCarnet,
   type Etape,
   type EtatNiveau,
+  type Indice,
   type Lieu,
   type Moteur,
   type Niveau,
@@ -373,6 +374,8 @@ export function creerNiveau1(): Niveau {
         if (!etat) return;
         sortieOuverte = true;
         moteur.message('La clé tourne. La porte s\'ouvre…');
+        moteur.son('serrure');
+        moteur.son('porte', 0.55);
         moteur.finir();
       },
     },
@@ -502,6 +505,7 @@ export function creerNiveau1(): Niveau {
     if (cadranResolu || !piecesAnneaux.every((a, i) => a.cran === CADRAN[i].cible)) return;
     cadranResolu = true;
     moteur.declic('fort');
+    moteur.son('reussite', 0.2);
     moteur.message('Clic ! Quelque chose s\'est libéré sur le côté droit du coffret.');
     moteur.rafraichir();
   }
@@ -959,6 +963,7 @@ export function creerNiveau1(): Niveau {
       surBascule: (etat, moteur) => {
         if (!etat) return;
         vitrineOuverte = true;
+        moteur.son('grincement', 0.15);
         moteur.message('Le loquet se soulève : la porte vitrée s\'ouvre.');
       },
     },
@@ -1051,6 +1056,7 @@ export function creerNiveau1(): Niveau {
       disponible: () => levier.visible,
       surBascule: (etat, moteur) => {
         moteur.allumer(etat);
+        if (etat) moteur.son('lampe', 0.12);
         if (etat) moteur.message('Clac ! Une lampe s\'allume au-dessus de la table.');
       },
     },
@@ -1123,6 +1129,7 @@ export function creerNiveau1(): Niveau {
     lampeSortie.intensity = 9 * a;
   };
   const haut = new THREE.Vector3();
+  let derniereDent = 0;
   const pieceCle = pieces.find((p) => p.id === 'cle-serrure');
 
   const niveau: Niveau = {
@@ -1168,10 +1175,17 @@ export function creerNiveau1(): Niveau {
       // La manivelle entraîne les roues, qui lèvent le couvercle.
       if (petitPose && grandPose) {
         const avancee = Math.min(1, Math.abs(pieceManivelle.angle) / COURSE_MANIVELLE);
+        // Le cliquet du mécanisme : un petit bruit sec tous les huitièmes de tour.
+        const dent = Math.floor(Math.abs(pieceManivelle.angle) / (Math.PI / 4));
+        if (dent !== derniereDent) {
+          derniereDent = dent;
+          if (progression < 1) moteur.son('cliquet');
+        }
         if (avancee > progression) {
           progression = avancee;
           if (progression >= 1) {
             moteur.declic('fort');
+            moteur.son('reussite', 0.2);
             moteur.message('Le couvercle est levé. Une clé repose dans le coffret.');
             moteur.rafraichir();
           }
@@ -1183,6 +1197,16 @@ export function creerNiveau1(): Niveau {
         ouvertureSortie = Math.min(1, ouvertureSortie + dt / 1.8);
         poserSortie();
       }
+    },
+    indice({ lumiere }) {
+      if (sortieOuverte) return null;
+      if (clePosee) return INDICES.porte;
+      if (progression >= 1) return INDICES.cle;
+      if (petitPose && grandPose) return INDICES.manivelle;
+      if (cadranResolu) return INDICES.engrenages;
+      // La lumière ne bloque rien, mais elle aide à lire les symboles : on la conseille d'abord.
+      if (!lumiere) return INDICES.lumiere;
+      return INDICES.cadran;
     },
     sauver: () => ({
       manette: manetteEnPlace,
@@ -1204,6 +1228,7 @@ export function creerNiveau1(): Niveau {
       progression = Math.min(1, Math.max(0, Number(propre.couvercle) || 0));
       pieceManivelle.angle = pieceManivelle.angleCible = progression * COURSE_MANIVELLE;
       manivelle.rotation.x = pieceManivelle.angle;
+      derniereDent = Math.floor(Math.abs(pieceManivelle.angle) / (Math.PI / 4));
       poserMecanisme();
       vitrineOuverte = propre.vitrine === true;
       ouvertureVitrine = vitrineOuverte ? 1 : 0;
@@ -1234,6 +1259,64 @@ export function creerNiveau1(): Niveau {
 }
 
 /** Les étapes auxquelles le menu de test sait sauter. */
+/** L'aide, étape par étape : une piste vague, une piste précise, puis la solution. */
+const INDICES: Record<'lumiere' | 'cadran' | 'engrenages' | 'manivelle' | 'cle' | 'porte', Indice> = {
+  lumiere: {
+    etape: 'lumiere',
+    titre: 'Y voir plus clair',
+    paliers: [
+      'Il fait bien sombre. Un interrupteur est fixé au mur, à droite de l\'entrée… mais il lui manque quelque chose.',
+      'Il manque sa manette. Elle est en deux morceaux : fouille le bureau et l\'étagère.',
+      'Ouvre le tiroir du bureau et prends la poignée en bois. Prends la tige en laiton sur l\'étagère. Ouvre le sac et glisse l\'une sur l\'autre : tu obtiens une manette. Pose-la sur l\'interrupteur, puis appuie dessus.',
+    ],
+  },
+  cadran: {
+    etape: 'cadran',
+    titre: 'Le cadran du coffret',
+    paliers: [
+      'Le coffret sur la table porte un cadran à trois anneaux. Les bons symboles ne sont pas sur le coffret : ils sont cachés ailleurs dans la pièce.',
+      'Trois objets cachent chacun un symbole : une tasse, une peluche et un tableau. Regarde-les de près. Pour la tasse, il faut regarder au fond.',
+      'Anneau extérieur : la lune. Anneau du milieu : l\'étoile. Anneau du centre : l\'œil. Amène chacun sous la petite pointe, en haut du cadran.',
+    ],
+  },
+  engrenages: {
+    etape: 'engrenages',
+    titre: 'Le mécanisme du coffret',
+    paliers: [
+      'Le cadran a libéré quelque chose sur le coffret. Fais-en le tour : il manque des pièces à l\'arrière.',
+      'Le petit tiroir sur le côté droit du coffret contient un engrenage. Un autre, plus grand, est enfermé dans la vitrine.',
+      'Prends le petit engrenage dans le tiroir du coffret. Soulève le loquet de la vitrine et prends le grand. Regarde le coffret de près, par l\'arrière, et glisse chaque roue dessus.',
+    ],
+  },
+  manivelle: {
+    etape: 'manivelle',
+    titre: 'Ouvrir le coffret',
+    paliers: [
+      'Le mécanisme est complet. Il reste à le mettre en mouvement.',
+      'Une manivelle dépasse sur le côté gauche du coffret.',
+      'Regarde le coffret de près et tourne la manivelle (ou appuie dessus plusieurs fois) jusqu\'à ce que le couvercle soit levé.',
+    ],
+  },
+  cle: {
+    etape: 'cle',
+    titre: 'La clé',
+    paliers: [
+      'Le coffret est ouvert. Ce qu\'il contient ouvre autre chose.',
+      'Une clé va dans une serrure. Il y a une porte au fond de la pièce.',
+      'Prends la clé dans le coffret, va à la porte du fond et glisse la clé sur la serrure.',
+    ],
+  },
+  porte: {
+    etape: 'porte',
+    titre: 'La porte du fond',
+    paliers: [
+      'La clé est en place, mais la porte est toujours fermée.',
+      'Une clé, ça se tourne.',
+      'Regarde la serrure de près, puis appuie sur la clé pour la tourner.',
+    ],
+  },
+};
+
 function creerEtapes(): Etape[] {
   const etat = (
     sac: string[],

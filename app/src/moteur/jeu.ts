@@ -10,6 +10,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { chemin, contraindre, type Point } from './chemin';
 import { brancherEntrees } from './entrees';
 import { Examen, PasseExamen, bornes, liberer } from './examen';
+import { Sons, type NomSon } from './sons';
 import type {
   Article,
   Bascule,
@@ -17,6 +18,7 @@ import type {
   Etape,
   EtatNiveau,
   Glissiere,
+  Indice,
   Lieu,
   Moteur,
   Niveau,
@@ -37,7 +39,28 @@ export interface Partie {
   tangage: number;
   /** Temps de jeu, en secondes. */
   temps: number;
+  /** Nombre de pistes demandées (la solution compte pour une). */
   indices: number;
+  /** Pour chaque étape, combien de ses trois pistes ont déjà été vues. */
+  paliers?: Record<string, number>;
+}
+
+/** Finesse de l'image : « auto » s'adapte toute seule à l'appareil. */
+export type Qualite = 'auto' | 'basse' | 'moyenne' | 'haute';
+
+/** Les gestes que le jeu apprend au joueur, signalés quand il les fait. */
+export type Geste = 'regarder' | 'marcher' | 'zoomer' | 'approcher' | 'retour';
+
+/** L'aide de l'étape en cours : les pistes déjà vues, et ce qu'il reste à voir. */
+export interface EtatIndice {
+  etape: string;
+  titre: string;
+  vus: string[];
+  reste: number;
+  /** Vrai si la prochaine piste est la solution. */
+  solutionEnsuite: boolean;
+  /** Pistes demandées depuis le début du niveau. */
+  total: number;
 }
 
 export interface ResultatNiveau {
@@ -74,6 +97,8 @@ export interface EcouteursJeu {
   changement(): void;
   /** La scène de fin est terminée. */
   fin(resultat: ResultatNiveau): void;
+  /** Le joueur vient de faire ce geste (pour l'apprentissage des gestes). */
+  geste?(nom: Geste): void;
 }
 
 /** Geste en cours sur une pièce (le doigt l'a attrapée et la fait bouger). */
@@ -91,6 +116,8 @@ interface Transition {
   q1: THREE.Quaternion;
   /** Trajet à suivre quand on contourne un meuble (sinon : ligne droite de p0 à p1). */
   trajet?: THREE.Vector3[];
+  /** Vrai quand on marche (on entend les pas). */
+  pas?: boolean;
   fin: () => void;
 }
 
@@ -181,7 +208,14 @@ export class Jeu {
   private temps = 0;
   private chrono = false;
   private indices = 0;
+  private paliers: Record<string, number> = {};
   private fini = false;
+  /** Les sons du jeu (bruitages et ambiance). */
+  readonly sons = new Sons();
+  private qualite: Qualite = 'auto';
+  private ombres = true;
+  private tempsPas = 0;
+  private regardGlisse = 0;
 
   private mode: Mode = 'piece';
   /** Là où se tient le joueur (x, z) : n'importe où sur le sol. */
@@ -228,6 +262,7 @@ export class Jeu {
       allumer: (allume) => this.allumer(allume),
       message: (texte) => this.ecouteurs.message(texte),
       declic: (force) => this.declic(force),
+      son: (nom, delai) => this.sons.jouer(nom, delai),
       rafraichir: () => {
         this.majHalo();
         this.montrerAstuce();
@@ -246,7 +281,7 @@ export class Jeu {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.ratioMax = Math.min(window.devicePixelRatio || 1, 2);
     this.ratioPixels = this.ratioMax;
 
@@ -316,7 +351,9 @@ export class Jeu {
     this.carnet = [];
     this.temps = 0;
     this.indices = 0;
+    this.paliers = {};
     this.fini = false;
+    this.reglerOmbres();
     this.creerMarques();
     this.allumer(false, true);
     this.placerAuLieu(this.trouverLieu(this.niveau.lieuDeDepart));
@@ -354,6 +391,16 @@ export class Jeu {
     }
 
     if (this.chrono && this.mode !== 'fin') this.temps += dt;
+    // Des pas discrets pendant qu'on marche.
+    if (this.transition?.pas) {
+      this.tempsPas += dt;
+      if (this.tempsPas > 0.44) {
+        this.tempsPas = 0;
+        this.sons.jouer('pas');
+      }
+    } else {
+      this.tempsPas = 0.3;
+    }
     this.animerPieces(dt);
     this.niveau.avancer?.(dt, this.moteur);
     this.examen.avancer(dt);
@@ -397,7 +444,8 @@ export class Jeu {
     const moyenne = this.tempsImages.reduce((a, b) => a + b, 0) / this.tempsImages.length;
     this.tempsImages = [];
     this.imagesParSeconde = Math.round(1 / moyenne);
-    // Finesse de l'image adaptée à l'appareil : on baisse si ça saccade.
+    // Finesse de l'image adaptée à l'appareil : on baisse si ça saccade (réglage « auto » seulement).
+    if (this.qualite !== 'auto') return;
     if (moyenne > 1 / 32 && this.ratioPixels > 0.75) {
       this.ratioPixels = Math.max(0.75, this.ratioPixels - 0.25);
       this.redimensionner();
@@ -405,6 +453,33 @@ export class Jeu {
       this.ratioPixels = Math.min(this.ratioMax, this.ratioPixels + 0.125);
       this.redimensionner();
     }
+  }
+
+  /**
+   * Réglage de qualité choisi par le joueur. « basse » : image moins fine et sans ombres ;
+   * « moyenne » et « haute » : finesse fixe ; « auto » : le jeu ajuste selon l'appareil.
+   */
+  reglerQualite(qualite: Qualite): void {
+    this.qualite = qualite;
+    const ecran = window.devicePixelRatio || 1;
+    this.ratioMax = Math.min(ecran, 2);
+    if (qualite === 'basse') this.ratioPixels = 0.75;
+    else if (qualite === 'moyenne') this.ratioPixels = Math.min(ecran, 1.25);
+    else this.ratioPixels = this.ratioMax;
+    this.tempsImages = [];
+    this.reglerOmbres();
+    this.redimensionner();
+  }
+
+  /** Les ombres portées coûtent cher : la qualité basse s'en passe. */
+  private reglerOmbres(): void {
+    this.ombres = this.qualite !== 'basse';
+    this.niveau?.groupe.traverse((o) => {
+      const lampe = o as THREE.Light & { shadow?: unknown };
+      if (!lampe.isLight || !lampe.shadow) return;
+      if (lampe.userData.ombre === undefined) lampe.userData.ombre = lampe.castShadow;
+      lampe.castShadow = lampe.userData.ombre === true && this.ombres;
+    });
   }
 
   private redimensionner(): void {
@@ -552,6 +627,7 @@ export class Jeu {
     this.objetZoome = null;
     this.zoomPiece = 1;
     this.zoomEnAttente = puisZoomer;
+    this.ecouteurs.geste?.('marcher');
     this.changerMode('deplacement');
     this.lancerTransition(
       p1,
@@ -570,6 +646,7 @@ export class Jeu {
       },
       trajet.length > 2 ? trajet : undefined,
     );
+    if (this.transition) this.transition.pas = true;
     return true;
   }
 
@@ -598,6 +675,7 @@ export class Jeu {
     this.changerMode('deplacement');
     this.lancerTransition(p1, q1, () => {
       this.changerMode('zoom');
+      this.ecouteurs.geste?.('zoomer');
       this.montrerAstuce();
       objet.surZoom?.(this.moteur);
     });
@@ -632,8 +710,10 @@ export class Jeu {
   revenir(): void {
     if (this.porte) this.deposer(null);
     else if (this.tenu || this.montre) this.terminerExamen();
-    else if (this.mode === 'zoom') this.retour();
-    else this.fermerSac();
+    else if (this.mode === 'zoom') {
+      this.ecouteurs.geste?.('retour');
+      this.retour();
+    } else this.fermerSac();
   }
 
   allumer(allume: boolean, immediat = false): void {
@@ -670,6 +750,7 @@ export class Jeu {
       this.appliquer(partie.etat);
       this.temps = partie.temps;
       this.indices = partie.indices;
+      this.paliers = { ...(partie.paliers ?? {}) };
       this.position = contraindre(partie.position, this.niveau.sol, this.niveau.obstacles, RAYON_JOUEUR);
       this.lieu = this.niveau.lieux.find((l) => Math.hypot(l.position[0] - this.position[0], l.position[1] - this.position[1]) < 0.06) ?? null;
       this.lacet = this.lacetLisse = partie.lacet;
@@ -679,14 +760,18 @@ export class Jeu {
     this.apresChargement();
   }
 
-  /** Menu de test : saute à une étape du niveau (le temps continue). */
+  /** Menu de test : saute à une étape du niveau (le temps et les indices déjà demandés sont gardés). */
   sauterA(idEtape: string): boolean {
     const etape = this.niveau.etapes.find((e) => e.id === idEtape);
     if (!etape) return false;
     const temps = this.temps;
+    const indices = this.indices;
+    const paliers = this.paliers;
     this.chargerNiveau();
     this.appliquer(etape.etat);
     this.temps = temps;
+    this.indices = indices;
+    this.paliers = paliers;
     this.apresChargement();
     this.signaler();
     return true;
@@ -702,6 +787,7 @@ export class Jeu {
   /** Le temps ne court que pendant qu'on joue (pas à l'accueil ni en pause). */
   suspendre(arret: boolean): void {
     this.chrono = !arret;
+    this.sons.ambiance(!arret);
   }
 
   /** L'état du niveau, tel qu'on peut le remettre plus tard. */
@@ -730,6 +816,7 @@ export class Jeu {
       tangage,
       temps: Math.round(this.temps * 10) / 10,
       indices: this.indices,
+      paliers: { ...this.paliers },
     };
   }
 
@@ -792,6 +879,7 @@ export class Jeu {
     const entree = this.niveau.carnet.find((e) => e.id === id);
     if (!entree || this.carnet.includes(id) || this.mode === 'fin') return;
     this.carnet.push(id);
+    this.sons.jouer('note');
     this.ecouteurs.carnet(this.etatCarnet(), entree);
     this.signaler();
   }
@@ -848,6 +936,7 @@ export class Jeu {
           this.lacet = this.lacetLisse = r1.lacet;
           this.tangage = this.tangageLisse = r1.tangage;
           this.fini = true;
+          this.sons.jouer('succes');
           this.ecouteurs.fin({ temps: Math.round(this.temps), indices: this.indices });
         },
         undefined,
@@ -948,12 +1037,23 @@ export class Jeu {
       const k = (this.camera.fov * RAD) / Math.max(1, window.innerHeight);
       this.lacet += dx * k;
       this.tangage = limiter(this.tangage + dy * k, TANGAGE_MIN, TANGAGE_MAX);
+      // Le joueur a compris comment regarder autour de lui quand il a tourné la tête pour de bon.
+      this.regardGlisse += Math.abs(dx) + Math.abs(dy);
+      if (this.regardGlisse > 160) {
+        this.regardGlisse = 0;
+        this.ecouteurs.geste?.('regarder');
+      }
     } else if (this.mode === 'zoom' && this.objetZoome) {
       const v = this.objetZoome.vue;
       const k = 220 / Math.max(320, Math.min(window.innerWidth, window.innerHeight));
       this.azimut -= dx * k * 0.5;
       if (v.azimutLibre < 180) this.azimut = limiter(this.azimut, v.azimut - v.azimutLibre, v.azimut + v.azimutLibre);
       this.hauteur = limiter(this.hauteur - dy * k * 0.4, v.hauteurMin, v.hauteurMax);
+      this.regardGlisse += Math.abs(dx) + Math.abs(dy);
+      if (this.regardGlisse > 120) {
+        this.regardGlisse = 0;
+        this.ecouteurs.geste?.('approcher');
+      }
     }
   }
 
@@ -976,7 +1076,7 @@ export class Jeu {
       const cran = ((tours % m.piece.crans) + m.piece.crans) % m.piece.crans;
       if (cran !== m.piece.cran) {
         m.piece.cran = cran;
-        this.declic('leger');
+        this.declic('leger', 'cran');
         m.piece.surCran?.(cran, this.moteur);
         this.signaler();
       }
@@ -994,6 +1094,7 @@ export class Jeu {
     } else if (this.mode === 'zoom' && this.objetZoome) {
       const v = this.objetZoome.vue;
       const voulue = this.distance / facteur;
+      if (facteur > 1) this.ecouteurs.geste?.('approcher');
       this.distance = limiter(voulue, v.distanceMin, v.distanceMax);
       // On continue d'écarter la vue alors qu'elle est déjà au plus large :
       // c'est qu'on veut ressortir dans la pièce.
@@ -1004,6 +1105,7 @@ export class Jeu {
         this.depassement *= voulue / v.distanceMax;
         if (this.depassement > SORTIE_PAR_DEZOOM) {
           this.depassement = 1;
+          this.ecouteurs.geste?.('retour');
           this.retour();
         }
       }
@@ -1155,6 +1257,7 @@ export class Jeu {
     if (!this.estDisponible(piece)) return;
     if (piece.type === 'glissiere') {
       piece.cible = piece.cible > 0.5 ? 0 : 1;
+      this.sons.jouer('tiroir');
     } else if (piece.type === 'bascule') {
       piece.etat = !piece.etat;
       this.declic('fort');
@@ -1164,7 +1267,7 @@ export class Jeu {
     } else if (piece.type === 'rotatif') {
       piece.cran = (piece.cran + 1) % piece.crans;
       piece.angleCible += (2 * Math.PI) / piece.crans;
-      this.declic('leger');
+      this.declic('leger', 'cran');
       piece.surCran?.(piece.cran, this.moteur);
       this.signaler();
     } else {
@@ -1212,8 +1315,9 @@ export class Jeu {
     }
   }
 
-  /** Petite vibration quand un mécanisme s'enclenche (sans effet sur ordinateur). */
-  private declic(force: 'leger' | 'fort' = 'leger'): void {
+  /** Un mécanisme s'enclenche : un bruit sec, et une petite vibration (sans effet sur ordinateur). */
+  private declic(force: 'leger' | 'fort' = 'leger', son: NomSon = force === 'fort' ? 'clac' : 'declic'): void {
+    this.sons.jouer(son);
     try {
       navigator.vibrate?.(force === 'fort' ? [22, 45, 30] : 14);
     } catch {
@@ -1247,7 +1351,7 @@ export class Jeu {
     this.tenu = piece;
     this.manip = null;
     this.examen.prendre(piece.objet, this.camera);
-    this.declic('leger');
+    this.declic('leger', 'prise');
     this.majHalo();
     this.ecouteurs.examen({ nom: piece.nom, action: piece.article ? 'ranger' : 'reposer' });
     if (piece.article) this.conseiller('emporter', "Fais glisser l'objet pour l'emporter, ou glisse à côté pour le tourner.");
@@ -1260,6 +1364,7 @@ export class Jeu {
     if (this.montre) {
       this.montre = null;
       // Il file vers l'icône du sac, en bas à gauche.
+      this.sons.jouer('range');
       if (this.examen.occupe) this.examen.vider();
       else this.examen.escamoter(-0.86, -0.82, () => undefined);
       this.ecouteurs.examen(null);
@@ -1270,6 +1375,7 @@ export class Jeu {
     if (!piece || this.examen.occupe) return;
     if (piece.article) {
       const article = piece.article;
+      this.sons.jouer('range', 0.12);
       this.examen.escamoter(-0.86, -0.82, () => {
         this.tenu = null;
         this.marquerPris(piece);
@@ -1282,6 +1388,7 @@ export class Jeu {
     } else {
       this.examen.reposer(this.camera, () => {
         this.tenu = null;
+        this.sons.jouer('pose');
         this.ecouteurs.examen(null);
         this.majHalo();
       });
@@ -1323,6 +1430,7 @@ export class Jeu {
         if (!porte.nouveau) this.ecouteurs.message("Il n'y a rien à faire ici avec ça.");
       } else if (!this.aPortee(cible)) {
         this.ecouteurs.message("Approche-toi d'abord.");
+        this.sons.jouer('refus');
         porte.nouveau = false;
       } else {
         utilise = this.utiliserSur(porte.article, cible.id);
@@ -1333,6 +1441,7 @@ export class Jeu {
       this.examen.vider();
     } else {
       if (porte.nouveau) this.ecouteurs.message(`${nom} : dans le sac.`);
+      this.sons.jouer('range', 0.1);
       this.examen.escamoter(-0.86, -0.82, () => this.majHalo());
     }
     this.sortirSiVide();
@@ -1420,12 +1529,13 @@ export class Jeu {
     const recette = this.niveau.assemblages.find((r) => (r.a === a && r.b === b) || (r.a === b && r.b === a));
     if (!recette) {
       this.ecouteurs.message('Ces deux objets ne vont pas ensemble.');
+      this.sons.jouer('refus');
       return false;
     }
     const place = Math.min(this.sac.indexOf(a), this.sac.indexOf(b));
     this.sac = this.sac.filter((id) => id !== a && id !== b);
     this.sac.splice(place, 0, recette.resultat);
-    this.declic('fort');
+    this.declic('fort', 'assemble');
     this.montrerArticle(recette.resultat, true);
     this.astucesVues.set('porter', (this.astucesVues.get('porter') ?? 0) + 1);
     this.ecouteurs.message(`Tu as assemblé : ${this.article(recette.resultat).nom}. Fais glisser l'objet là où tu veux t'en servir.`);
@@ -1443,6 +1553,7 @@ export class Jeu {
     }
     if (!this.aPortee(cible)) {
       this.ecouteurs.message("Approche-toi d'abord.");
+      this.sons.jouer('refus');
       return false;
     }
     return this.utiliserSur(idArticle, cible.id);
@@ -1452,20 +1563,58 @@ export class Jeu {
     const usage = this.niveau.utilisations.find((u) => u.article === idArticle && u.sur === idObjet);
     if (!usage || !this.sac.includes(idArticle)) {
       this.ecouteurs.message('Ça ne va pas ici.');
+      this.sons.jouer('refus');
       return false;
     }
     const refus = usage.refus?.(this.moteur);
     if (refus) {
       this.ecouteurs.message(refus);
+      this.sons.jouer('refus');
       return false;
     }
     this.sac = this.sac.filter((id) => id !== idArticle);
-    this.declic('fort');
+    this.declic('fort', 'pose');
     usage.effet(this.moteur);
     this.notifierSac();
     this.majHalo();
     this.signaler();
     return true;
+  }
+
+  // ---------- Indices ----------
+
+  private etatIndice(indice: Indice): EtatIndice {
+    const vus = Math.min(3, this.paliers[indice.etape] ?? 0);
+    return {
+      etape: indice.etape,
+      titre: indice.titre,
+      vus: indice.paliers.slice(0, vus),
+      reste: 3 - vus,
+      solutionEnsuite: vus === 2,
+      total: this.indices,
+    };
+  }
+
+  /** L'aide de l'étape où en est le joueur, avec les pistes qu'il a déjà vues (`null` : plus rien à trouver). */
+  indice(): EtatIndice | null {
+    if (this.mode === 'fin') return null;
+    const indice = this.niveau.indice({ sac: [...this.sac], lumiere: this.lumiereAllumee() });
+    return indice ? this.etatIndice(indice) : null;
+  }
+
+  /** Le joueur demande la piste suivante de l'étape en cours : elle est comptée. */
+  demanderIndice(): EtatIndice | null {
+    if (this.mode === 'fin') return null;
+    const indice = this.niveau.indice({ sac: [...this.sac], lumiere: this.lumiereAllumee() });
+    if (!indice) return null;
+    const vus = this.paliers[indice.etape] ?? 0;
+    if (vus < 3) {
+      this.paliers[indice.etape] = vus + 1;
+      this.indices++;
+      this.sons.jouer('indice');
+      this.signaler();
+    }
+    return this.etatIndice(indice);
   }
 
   // ---------- Halo et marques au sol ----------
@@ -1567,6 +1716,16 @@ export class Jeu {
       zoomPiece: this.zoomPiece,
       imagesParSeconde: this.imagesParSeconde,
       ratioPixels: this.ratioPixels,
+      qualite: this.qualite,
+      ombres: this.ombres,
+      indices: this.indices,
+      paliers: { ...this.paliers },
+      sons: {
+        actif: this.sons.estActif(),
+        enMarche: this.sons.enMarche(),
+        ambiance: this.sons.ambianceEnCours(),
+        derniers: [...this.sons.journal],
+      },
     };
   }
 

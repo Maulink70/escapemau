@@ -1,6 +1,6 @@
 // Sauvegarde sur l'appareil (stockage du navigateur) : les joueurs, et pour
 // chacun sa progression niveau par niveau. Rien ne quitte l'appareil.
-import type { Partie } from './moteur/jeu';
+import type { Geste, Partie, Qualite } from './moteur/jeu';
 
 const CLE = 'escapemau-sauvegarde-v1';
 
@@ -18,6 +18,14 @@ export interface Joueur {
   id: string;
   prenom: string;
   niveaux: Record<string, FicheNiveau>;
+  /** Les gestes que le jeu n'a plus besoin de lui montrer. */
+  gestes?: Geste[];
+}
+
+/** Réglages de l'appareil, communs à tous les joueurs. */
+export interface Reglages {
+  son: boolean;
+  qualite: Qualite;
 }
 
 interface Donnees {
@@ -25,6 +33,7 @@ interface Donnees {
   joueurs: Joueur[];
   /** Le dernier joueur choisi sur cet appareil. */
   dernier: string | null;
+  reglages?: Partial<Reglages>;
 }
 
 function vide(): Donnees {
@@ -58,6 +67,29 @@ export class Sauvegarde {
 
   joueurs(): Joueur[] {
     return this.donnees.joueurs;
+  }
+
+  reglages(): Reglages {
+    const r = this.donnees.reglages ?? {};
+    const qualite = (['auto', 'basse', 'moyenne', 'haute'] as Qualite[]).find((q) => q === r.qualite) ?? 'auto';
+    return { son: r.son !== false, qualite };
+  }
+
+  regler(changement: Partial<Reglages>): void {
+    this.donnees.reglages = { ...this.reglages(), ...changement };
+    this.ecrire();
+  }
+
+  /** Les gestes que le joueur courant connaît déjà. */
+  gestes(): Geste[] {
+    return this.courant()?.gestes ?? [];
+  }
+
+  apprendreGeste(geste: Geste): void {
+    const joueur = this.courant();
+    if (!joueur || joueur.gestes?.includes(geste)) return;
+    joueur.gestes = [...(joueur.gestes ?? []), geste];
+    this.ecrire();
   }
 
   /** Le joueur choisi, s'il existe encore. */

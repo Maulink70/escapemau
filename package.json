@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4173",
-    "test": "node outils/tests/socle.e2e.cjs && node outils/tests/sac.e2e.cjs && node outils/tests/niveau.e2e.cjs"
+    "test": "node outils/tests/socle.e2e.cjs && node outils/tests/sac.e2e.cjs && node outils/tests/niveau.e2e.cjs && node outils/tests/aides.e2e.cjs"
   },
   "dependencies": {
     "three": "^0.187.0"
