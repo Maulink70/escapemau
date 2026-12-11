@@ -119,7 +119,27 @@ export type Symbole =
   | 'goutte'
   | 'sablier'
   | 'eclair'
-  | 'carre';
+  | 'carre'
+  // Les nombres en points (comme sur un dé) et les dessins gravés de la boîte de la vitrine.
+  | 'points1'
+  | 'points2'
+  | 'points3'
+  | 'points4'
+  | 'points5'
+  | 'points6'
+  | 'bougie'
+  | 'cristal'
+  | 'bocal';
+
+/** Où tombent les points d'un nombre de 1 à 6, comme sur un dé (fractions de la demi-largeur). */
+const POINTS: Array<Array<[number, number]>> = [
+  [[0, 0]],
+  [[-0.5, -0.5], [0.5, 0.5]],
+  [[-0.5, -0.5], [0, 0], [0.5, 0.5]],
+  [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]],
+  [[-0.5, -0.5], [0.5, -0.5], [0, 0], [-0.5, 0.5], [0.5, 0.5]],
+  [[-0.5, -0.6], [0.5, -0.6], [-0.5, 0], [0.5, 0], [-0.5, 0.6], [0.5, 0.6]],
+];
 
 const dessins = new Map<string, HTMLCanvasElement>();
 
@@ -144,7 +164,49 @@ export function dessinSymbole(symbole: Symbole, trait: string): HTMLCanvasElemen
     points.forEach(([x, y], i) => (i === 0 ? g.moveTo(m + x, m + y) : g.lineTo(m + x, m + y)));
     g.closePath();
   };
-  if (symbole === 'lune') {
+  if (symbole.startsWith('points')) {
+    for (const [x, y] of POINTS[Number(symbole.slice(6)) - 1]) {
+      g.beginPath();
+      g.arc(m + x * 96, m + y * 96, 24, 0, Math.PI * 2);
+      g.fill();
+    }
+  } else if (symbole === 'bougie') {
+    // Une bougie sur sa coupelle, avec sa flamme.
+    g.fillRect(m - 26, m - 30, 52, 104);
+    g.fillRect(m - 62, m + 80, 124, 18);
+    g.beginPath();
+    g.moveTo(m, m - 104);
+    g.bezierCurveTo(m + 34, m - 62, m + 18, m - 40, m, m - 40);
+    g.bezierCurveTo(m - 18, m - 40, m - 34, m - 62, m, m - 104);
+    g.fill();
+  } else if (symbole === 'cristal') {
+    // Un cristal taillé : deux pointes, et les arêtes de ses facettes.
+    g.lineWidth = 12;
+    polygone([
+      [0, -100],
+      [62, -18],
+      [0, 100],
+      [-62, -18],
+    ]);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(m - 62, m - 18);
+    g.lineTo(m + 62, m - 18);
+    g.moveTo(m, m - 100);
+    g.lineTo(m, m + 100);
+    g.stroke();
+  } else if (symbole === 'bocal') {
+    // Un bocal ventru, fermé par un couvercle plus étroit.
+    g.lineWidth = 12;
+    g.beginPath();
+    g.roundRect(m - 62, m - 46, 124, 142, 26);
+    g.stroke();
+    g.fillRect(m - 46, m - 92, 92, 34);
+    g.beginPath();
+    g.moveTo(m - 30, m + 20);
+    g.lineTo(m + 30, m + 20);
+    g.stroke();
+  } else if (symbole === 'lune') {
     g.beginPath();
     g.arc(m, m, 78, 0, Math.PI * 2);
     g.fill();
@@ -271,6 +333,23 @@ export function textureAnneau(symboles: Symbole[], rayon: number, taille: number
     g.drawImage(dessinSymbole(symbole, trait), -cote / 2, (-rayon * t) / 2 - cote / 2, cote, cote);
     g.restore();
   });
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/** Un mot gravé (plaque de porte), sur fond transparent : quatre fois plus large que haut. */
+export function textureTexte(texte: string, trait: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = trait;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = 'bold 78px Georgia, "Times New Roman", serif';
+  g.fillText(texte, 256, 68, 480);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;

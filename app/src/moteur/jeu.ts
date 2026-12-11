@@ -1,10 +1,9 @@
 // Moteur du jeu : rendu, caméra (regard à 360°, déplacement de lieu en lieu,
-// vue rapprochée qui tourne autour d'un objet), halo des objets interactifs,
+// vue rapprochée qui tourne autour d'un objet), objets à portée,
 // pièces qu'on manipule (tiroir, manette, anneau), objets tenus devant les yeux, sac.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { OutlinePass } from 'three/examples/jsm/postprocessing/OutlinePass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { chemin, contraindre, type Point } from './chemin';
@@ -29,7 +28,7 @@ import type {
 } from '../niveaux/types';
 
 /** « fin » : la scène de fin du niveau se joue, on ne touche plus à rien. */
-export type Mode = 'piece' | 'deplacement' | 'zoom' | 'fin';
+export type Mode = 'piece' | 'deplacement' | 'zoom' | 'fin' | 'portes';
 
 /** Partie en cours, telle qu'on l'enregistre sur l'appareil. */
 export interface Partie {
@@ -97,6 +96,8 @@ export interface EcouteursJeu {
   changement(): void;
   /** La scène de fin est terminée. */
   fin(resultat: ResultatNiveau): void;
+  /** Après la sortie, le joueur a poussé une porte qui mène quelque part. */
+  porte?(porte: { nom: string; niveau: number }): void;
   /** Le joueur vient de faire ce geste (pour l'apprentissage des gestes). */
   geste?(nom: Geste): void;
 }
@@ -131,7 +132,7 @@ const TANGAGE_MAX = 1.05;
 const TANGAGE_MARCHE = -0.3;
 /** Place que prend le joueur : il reste à cette distance des murs et des meubles. */
 const RAYON_JOUEUR = 0.4;
-/** En deçà de cette distance, un objet est « à portée » : halo, vue rapprochée, usage d'un objet du sac. */
+/** En deçà de cette distance, un objet est « à portée » : vue rapprochée, usage d'un objet du sac. */
 const PORTEE = 1.4;
 /** Distance à laquelle on se place devant un mur ou un élément du décor qu'on a touché. */
 const RECUL_DECOR = 0.95;
@@ -180,7 +181,6 @@ export class Jeu {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(FOV_PIECE, 1, 0.05, 40);
   private composer: EffectComposer;
-  private halo: OutlinePass;
   private rayon = new THREE.Raycaster();
   private fabrique: () => Niveau;
   private niveau!: Niveau;
@@ -244,8 +244,6 @@ export class Jeu {
 
   private lumiereCible = 0;
   private lumiere = 0;
-  private marques = new Map<string, THREE.Group>();
-  private matMarque = new THREE.MeshBasicMaterial({ color: 0xe3bf6a, transparent: true, opacity: 0.3, depthWrite: false });
   private astucesRestantes = 3;
 
   private enMarche = false;
@@ -264,7 +262,6 @@ export class Jeu {
       declic: (force) => this.declic(force),
       son: (nom, delai) => this.sons.jouer(nom, delai),
       rafraichir: () => {
-        this.majHalo();
         this.montrerAstuce();
         this.signaler();
       },
@@ -296,14 +293,6 @@ export class Jeu {
     const cible = new THREE.WebGLRenderTarget(4, 4, { samples: 4, type: THREE.HalfFloatType });
     this.composer = new EffectComposer(this.renderer, cible);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.halo = new OutlinePass(new THREE.Vector2(4, 4), this.scene, this.camera);
-    this.halo.edgeStrength = 3.2;
-    this.halo.edgeGlow = 0.7;
-    this.halo.edgeThickness = 2.2;
-    this.halo.pulsePeriod = 2.6;
-    this.halo.visibleEdgeColor.set(0xffd98a);
-    this.halo.hiddenEdgeColor.set(0x5a4520);
-    this.composer.addPass(this.halo);
     this.composer.addPass(new PasseExamen(this.examen));
     this.composer.addPass(new OutputPass());
 
@@ -322,7 +311,6 @@ export class Jeu {
       doubleAppui: (x, y) => this.doubleAppui(x, y),
       zoomer: (f) => this.zoomer(f),
     });
-    this.majHalo();
   }
 
   /** Construit (ou reconstruit) le niveau : tout repart de zéro. */
@@ -330,8 +318,6 @@ export class Jeu {
     if (this.niveau) {
       this.scene.remove(this.niveau.groupe);
       liberer(this.niveau.groupe);
-      for (const marque of this.marques.values()) this.scene.remove(marque);
-      this.marques.clear();
     }
     this.examen.vider();
     this.niveau = this.fabrique();
@@ -354,7 +340,6 @@ export class Jeu {
     this.paliers = {};
     this.fini = false;
     this.reglerOmbres();
-    this.creerMarques();
     this.allumer(false, true);
     this.placerAuLieu(this.trouverLieu(this.niveau.lieuDeDepart));
     this.mode = 'piece';
@@ -390,7 +375,7 @@ export class Jeu {
       this.appliquerLumiere();
     }
 
-    if (this.chrono && this.mode !== 'fin') this.temps += dt;
+    if (this.chrono && !this.termine) this.temps += dt;
     // Des pas discrets pendant qu'on marche.
     if (this.transition?.pas) {
       this.tempsPas += dt;
@@ -547,7 +532,6 @@ export class Jeu {
     this.lacet = this.lacetLisse = r.lacet;
     this.tangage = this.tangageLisse = r.tangage;
     this.posePiece(this.position, r.lacet, r.tangage, this.camera.position, this.camera.quaternion);
-    this.majMarques();
   }
 
   private lancerTransition(p1: THREE.Vector3, q1: THREE.Quaternion, fin: () => void, trajet?: THREE.Vector3[], duree?: number): void {
@@ -578,8 +562,6 @@ export class Jeu {
 
   private changerMode(mode: Mode): void {
     this.mode = mode;
-    this.majHalo();
-    this.majMarques();
     this.ecouteurs.mode(mode, mode === 'zoom' ? this.objetZoome : null);
   }
 
@@ -613,8 +595,6 @@ export class Jeu {
       this.lieu = lieu;
       this.lacet = r.lacet;
       this.tangage = r.tangage;
-      this.majMarques();
-      this.majHalo();
       return true;
     }
     const y = this.niveau.hauteurDesYeux;
@@ -659,9 +639,17 @@ export class Jeu {
   /** Vue rapprochée d'un objet (double appui). */
   zoomerSur(objet: ObjetInteractif): boolean {
     if (this.transition || this.occupeParUnObjet() || !objet.actif) return false;
-    if (this.mode !== 'piece' || !this.aPortee(objet)) {
+    const refus = objet.ferme?.();
+    if (refus) {
+      this.ecouteurs.message(refus);
+      return false;
+    }
+    // Déjà en vue rapprochée, tout près : on passe d'un objet à l'autre sans repasser par la pièce.
+    const voisin = this.mode === 'zoom' && this.aPortee(objet);
+    if (!voisin && (this.mode !== 'piece' || !this.aPortee(objet))) {
       return this.allerA(objet.lieu, objet);
     }
+    this.manip = null;
     const v = objet.vue;
     this.objetZoome = objet;
     // Un objet dont on peut faire le tour se regarde d'abord du côté où l'on se tient.
@@ -686,6 +674,9 @@ export class Jeu {
   retour(): void {
     if (this.transition || this.occupeParUnObjet() || this.mode !== 'zoom' || !this.objetZoome) return;
     const objet = this.objetZoome;
+    // Un objet rangé dans un meuble : on revient d'abord à la vue du meuble.
+    const contenant = objet.dans ? this.niveau.objets.find((o) => o.id === objet.dans) : undefined;
+    if (contenant?.actif && this.zoomerSur(contenant)) return;
     const r = this.regardVers(this.position, objet.vue.cible);
     const p1 = new THREE.Vector3();
     const q1 = new THREE.Quaternion();
@@ -724,7 +715,6 @@ export class Jeu {
     } else {
       this.signaler();
     }
-    this.majMarques();
   }
 
   lumiereAllumee(): boolean {
@@ -852,10 +842,9 @@ export class Jeu {
     this.carnet = etat.carnet.filter((id) => this.niveau.carnet.some((e) => e.id === id));
     this.niveau.restaurer(etat.propre);
     this.allumer(etat.lumiere, true);
-    this.majHalo();
   }
 
-  /** L'objet a quitté le décor : son emplacement n'a plus de halo ni de vue rapprochée. */
+  /** L'objet a quitté le décor : son emplacement n'a plus de vue rapprochée. */
   private marquerPris(piece: Ramassable): void {
     piece.pris = true;
     const proprietaire = this.niveau.objets.find((o) => o.id === piece.proprietaire);
@@ -866,7 +855,7 @@ export class Jeu {
   }
 
   private signaler(): void {
-    if (this.mode !== 'fin') this.ecouteurs.changement();
+    if (!this.termine) this.ecouteurs.changement();
   }
 
   // ---------- Carnet ----------
@@ -877,7 +866,7 @@ export class Jeu {
 
   private noter(id: string): void {
     const entree = this.niveau.carnet.find((e) => e.id === id);
-    if (!entree || this.carnet.includes(id) || this.mode === 'fin') return;
+    if (!entree || this.carnet.includes(id) || this.termine) return;
     this.carnet.push(id);
     this.sons.jouer('note');
     this.ecouteurs.carnet(this.etatCarnet(), entree);
@@ -897,8 +886,58 @@ export class Jeu {
   // ---------- Scène de fin ----------
 
   /** La porte s'ouvre : on se place devant, on la regarde s'ouvrir, puis on avance au travers. */
+  /** Vrai une fois le niveau réussi : la scène de fin, puis le choix d'une porte. */
+  private get termine(): boolean {
+    return this.mode === 'fin' || this.mode === 'portes';
+  }
+
+  /** La phrase qui attend le joueur après la sortie (`null` : le niveau n'a pas de suite). */
+  suite(): string | null {
+    return this.niveau.suite?.texte ?? null;
+  }
+
+  /** Après la scène de fin : le joueur se retrouve devant les portes de la suite, et en choisit une. */
+  versLesPortes(): boolean {
+    const suite = this.niveau.suite;
+    if (this.mode !== 'fin' || !this.fini || !suite || this.transition) return false;
+    this.position = [suite.position[0], suite.position[1]];
+    const r = this.regardVers(this.position, suite.regard);
+    this.lacet = this.lacetLisse = r.lacet;
+    this.tangage = this.tangageLisse = r.tangage;
+    this.changerMode('portes');
+    this.ecouteurs.message('Deux portes. Laquelle choisir ?');
+    return true;
+  }
+
+  /** Le joueur pousse une des portes de la suite : bloquée, ou vers un niveau. */
+  choisirPorte(id: string): boolean {
+    const porte = this.niveau.suite?.portes.find((p) => p.id === id);
+    if (this.mode !== 'portes' || !porte) return false;
+    if (porte.niveau === null) {
+      this.ecouteurs.message(`La porte « ${porte.nom} » est bloquée.`);
+      this.sons.jouer('refus');
+      return false;
+    }
+    this.sons.jouer('porte');
+    this.ecouteurs.porte?.({ nom: porte.nom, niveau: porte.niveau });
+    return true;
+  }
+
+  private porteSous(x: number, y: number): string | null {
+    const ndc = new THREE.Vector2((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
+    this.rayon.setFromCamera(ndc, this.camera);
+    for (const touche of this.rayon.intersectObject(this.niveau.groupe, true)) {
+      if (!estVisible(touche.object)) continue;
+      for (let o: THREE.Object3D | null = touche.object; o; o = o.parent) {
+        if (o.userData.porteSuivante) return o.userData.porteSuivante as string;
+      }
+      return null;
+    }
+    return null;
+  }
+
   private finir(): void {
-    if (this.mode === 'fin') return;
+    if (this.termine) return;
     const s = this.niveau.sortie;
     if (this.montre || this.porte) {
       this.montre = null;
@@ -1033,7 +1072,7 @@ export class Jeu {
       }
       return;
     }
-    if (this.mode === 'piece') {
+    if (this.mode === 'piece' || this.mode === 'portes') {
       const k = (this.camera.fov * RAD) / Math.max(1, window.innerHeight);
       this.lacet += dx * k;
       this.tangage = limiter(this.tangage + dy * k, TANGAGE_MIN, TANGAGE_MAX);
@@ -1112,22 +1151,27 @@ export class Jeu {
     }
   }
 
-  private viser(x: number, y: number): { objet?: ObjetInteractif; lieu?: string; sol?: THREE.Vector3; decor?: { point: THREE.Vector3; normale: THREE.Vector3 | null } } {
+  private viser(x: number, y: number, sauf: ObjetInteractif | null = null): { objet?: ObjetInteractif; lieu?: string; sol?: THREE.Vector3; decor?: { point: THREE.Vector3; normale: THREE.Vector3 | null } } {
     const ndc = new THREE.Vector2((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
     this.rayon.setFromCamera(ndc, this.camera);
-    const cibles: THREE.Object3D[] = [this.niveau.groupe, ...this.marques.values()];
-    const touches = this.rayon.intersectObjects(cibles, true);
+    const touches = this.rayon.intersectObject(this.niveau.groupe, true);
     for (const touche of touches) {
       let o: THREE.Object3D | null = touche.object;
       if (!estVisible(o)) continue;
-      while (o) {
+      // On regarde à travers l'objet `sauf` (le meuble dont on cherche le contenu).
+      let traverse = false;
+      while (o && !traverse) {
         if (o.userData.interactif) {
-          const objet = this.niveau.objets.find((i) => i.id === o!.userData.interactif);
-          if (objet?.actif) return { objet };
+          if (sauf && o.userData.interactif === sauf.id) traverse = true;
+          else {
+            const objet = this.niveau.objets.find((i) => i.id === o!.userData.interactif);
+            if (objet?.actif) return { objet };
+          }
         }
-        if (o.userData.lieu) return { lieu: o.userData.lieu as string };
+        if (!traverse && o.userData.lieu) return { lieu: o.userData.lieu as string };
         o = o.parent;
       }
+      if (traverse) continue;
       if (touche.object.name === 'sol') return { sol: touche.point };
       if (touche.object.name === 'plafond') return {};
       // Un mur ou un élément du décor sans rien de particulier : on peut aller le voir de près.
@@ -1204,6 +1248,11 @@ export class Jeu {
   }
 
   private appui(x: number, y: number): void {
+    if (this.mode === 'portes') {
+      const porte = this.porteSous(x, y);
+      if (porte) this.choisirPorte(porte);
+      return;
+    }
     if (this.transition || this.occupeParUnObjet()) return;
     if (this.mode === 'zoom') {
       const piece = this.viserPiece(x, y);
@@ -1212,6 +1261,11 @@ export class Jeu {
       } else {
         const refus = this.refusSous(x, y);
         if (refus) this.ecouteurs.message(refus);
+        else if (this.objetZoome) {
+          // Rien à manipuler sous le doigt : peut-être un objet rangé dans ce meuble, qu'on va voir de près.
+          const contenu = this.viser(x, y, this.objetZoome).objet;
+          if (contenu && contenu.dans === this.objetZoome.id) this.zoomerSur(contenu);
+        }
       }
       return;
     }
@@ -1286,7 +1340,6 @@ export class Jeu {
   private finGlissiere(piece: Glissiere): void {
     this.declic('leger');
     piece.surFin?.(piece.ouverture > 0.5, this.moteur);
-    this.majHalo();
     this.montrerAstuce();
     this.signaler();
   }
@@ -1352,7 +1405,6 @@ export class Jeu {
     this.manip = null;
     this.examen.prendre(piece.objet, this.camera);
     this.declic('leger', 'prise');
-    this.majHalo();
     this.ecouteurs.examen({ nom: piece.nom, action: piece.article ? 'ranger' : 'reposer' });
     if (piece.article) this.conseiller('emporter', "Fais glisser l'objet pour l'emporter, ou glisse à côté pour le tourner.");
     else this.conseiller('tourner', 'Glisse le doigt pour le faire tourner.');
@@ -1368,7 +1420,6 @@ export class Jeu {
       if (this.examen.occupe) this.examen.vider();
       else this.examen.escamoter(-0.86, -0.82, () => undefined);
       this.ecouteurs.examen(null);
-      this.majHalo();
       return;
     }
     const piece = this.tenu;
@@ -1383,14 +1434,12 @@ export class Jeu {
         this.ecouteurs.examen(null);
         this.ecouteurs.message(`${this.article(article).nom} : dans le sac.`);
         this.sortirSiVide();
-        this.majHalo();
       });
     } else {
       this.examen.reposer(this.camera, () => {
         this.tenu = null;
         this.sons.jouer('pose');
         this.ecouteurs.examen(null);
-        this.majHalo();
       });
     }
   }
@@ -1414,7 +1463,6 @@ export class Jeu {
     this.porte = { article, x, y, nouveau: piece !== null };
     this.examen.porter((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
     this.ecouteurs.examen(null);
-    this.majHalo();
   }
 
   /** On lâche l'objet emporté à cet endroit de l'écran (`null` : on renonce). S'il ne sert pas là, il va dans le sac. */
@@ -1442,10 +1490,9 @@ export class Jeu {
     } else {
       if (porte.nouveau) this.ecouteurs.message(`${nom} : dans le sac.`);
       this.sons.jouer('range', 0.1);
-      this.examen.escamoter(-0.86, -0.82, () => this.majHalo());
+      this.examen.escamoter(-0.86, -0.82, () => undefined);
     }
     this.sortirSiVide();
-    this.majHalo();
   }
 
   // ---------- Le sac ----------
@@ -1466,7 +1513,6 @@ export class Jeu {
   }
 
   private notifierSac(): void {
-    if (this.sac.length === 0) this.sacOuvert = false;
     this.ecouteurs.sac({
       articles: this.sac.map((id) => {
         const a = this.article(id);
@@ -1488,12 +1534,15 @@ export class Jeu {
     this.ajouterAuSac(id);
   }
 
-  /** Le sac s'ouvre : une rangée de carrés en bas de l'écran, on continue de jouer derrière. */
+  /**
+   * Le sac s'ouvre : un petit cadre au-dessus de l'icône, avec un carré par objet. On continue de jouer à côté.
+   * Un objet tenu devant les yeux retourne d'abord à sa place (dans le sac, ou dans le décor).
+   */
   ouvrirSac(): void {
-    if (this.occupeParUnObjet() || this.sacOuvert || this.mode === 'fin') return;
-    if (this.sac.length === 0) {
-      this.ecouteurs.message('Ton sac est vide.');
-      return;
+    if (this.sacOuvert || this.porte || this.termine) return;
+    if (this.tenu || this.montre) {
+      if (this.examen.occupe) return;
+      this.terminerExamen();
     }
     this.sacOuvert = true;
     this.notifierSac();
@@ -1510,13 +1559,12 @@ export class Jeu {
    * On peut le tourner, ou l'attraper pour l'emporter là où l'on veut s'en servir.
    */
   montrerArticle(id: string, avecEclat = false): boolean {
-    if (this.tenu || this.porte || this.mode === 'fin' || !this.sac.includes(id)) return false;
+    if (this.tenu || this.porte || this.termine || !this.sac.includes(id)) return false;
     const a = this.article(id);
     this.montre = id;
     this.manip = null;
     this.sacOuvert = false;
     this.examen.montrer(a.creer(), avecEclat);
-    this.majHalo();
     this.notifierSac();
     this.ecouteurs.examen({ nom: a.nom, description: a.description, action: 'remettre' });
     if (!avecEclat) this.conseiller('porter', "Fais glisser l'objet là où tu veux t'en servir.");
@@ -1573,10 +1621,10 @@ export class Jeu {
       return false;
     }
     this.sac = this.sac.filter((id) => id !== idArticle);
+    if (this.sac.length === 0) this.sacOuvert = false;
     this.declic('fort', 'pose');
     usage.effet(this.moteur);
     this.notifierSac();
-    this.majHalo();
     this.signaler();
     return true;
   }
@@ -1595,17 +1643,21 @@ export class Jeu {
     };
   }
 
+  private contexteIndice(): { sac: string[]; lumiere: boolean; regard: string | null } {
+    return { sac: [...this.sac], lumiere: this.lumiereAllumee(), regard: this.mode === 'zoom' && this.objetZoome ? this.objetZoome.id : null };
+  }
+
   /** L'aide de l'étape où en est le joueur, avec les pistes qu'il a déjà vues (`null` : plus rien à trouver). */
   indice(): EtatIndice | null {
-    if (this.mode === 'fin') return null;
-    const indice = this.niveau.indice({ sac: [...this.sac], lumiere: this.lumiereAllumee() });
+    if (this.termine) return null;
+    const indice = this.niveau.indice(this.contexteIndice());
     return indice ? this.etatIndice(indice) : null;
   }
 
   /** Le joueur demande la piste suivante de l'étape en cours : elle est comptée. */
   demanderIndice(): EtatIndice | null {
-    if (this.mode === 'fin') return null;
-    const indice = this.niveau.indice({ sac: [...this.sac], lumiere: this.lumiereAllumee() });
+    if (this.termine) return null;
+    const indice = this.niveau.indice(this.contexteIndice());
     if (!indice) return null;
     const vus = this.paliers[indice.etape] ?? 0;
     if (vus < 3) {
@@ -1617,49 +1669,18 @@ export class Jeu {
     return this.etatIndice(indice);
   }
 
-  // ---------- Halo et marques au sol ----------
+  // ---------- Ce qui est à portée ----------
 
-  private objetsAvecHalo(): ObjetInteractif[] {
+  private objetsAPortee(): ObjetInteractif[] {
     if (this.mode !== 'piece' || this.tenu || this.montre) return [];
     return this.niveau.objets.filter((o) => o.actif && this.aPortee(o));
   }
 
-  /** En vue rapprochée, ce qu'on peut prendre est entouré d'un halo. */
-  private piecesAvecHalo(): Ramassable[] {
+  /** En vue rapprochée, ce qu'on peut prendre. */
+  private piecesAPrendre(): Ramassable[] {
     if (this.mode !== 'zoom' || !this.objetZoome || this.tenu || this.montre) return [];
     const id = this.objetZoome.id;
     return this.niveau.pieces.filter((p): p is Ramassable => p.type === 'ramassable' && p.proprietaire === id && this.estDisponible(p));
-  }
-
-  private majHalo(): void {
-    this.halo.selectedObjects = [...this.objetsAvecHalo().map((o) => o.objet), ...this.piecesAvecHalo().map((p) => p.objet)];
-    this.halo.enabled = this.halo.selectedObjects.length > 0;
-  }
-
-  private creerMarques(): void {
-    for (const lieu of this.niveau.lieux) {
-      const g = new THREE.Group();
-      const anneau = new THREE.Mesh(new THREE.RingGeometry(0.15, 0.2, 40), this.matMarque);
-      anneau.rotation.x = -Math.PI / 2;
-      const point = new THREE.Mesh(new THREE.CircleGeometry(0.04, 20), this.matMarque);
-      point.rotation.x = -Math.PI / 2;
-      const zone = new THREE.Mesh(new THREE.CircleGeometry(0.5, 20), new THREE.MeshBasicMaterial({ visible: false }));
-      zone.rotation.x = -Math.PI / 2;
-      zone.userData.zoneDeTouche = true;
-      g.add(anneau, point, zone);
-      g.position.set(lieu.position[0], 0.012, lieu.position[1]);
-      g.userData.lieu = lieu.id;
-      this.scene.add(g);
-      this.marques.set(lieu.id, g);
-    }
-  }
-
-  private majMarques(): void {
-    for (const lieu of this.niveau.lieux) {
-      const g = this.marques.get(lieu.id);
-      if (!g) continue;
-      g.visible = (this.mode === 'piece' || this.mode === 'deplacement') && lieu.id !== this.lieu?.id;
-    }
   }
 
   // ---------- Pour l'interface et les tests ----------
@@ -1695,7 +1716,7 @@ export class Jeu {
       camera: this.camera.position.toArray(),
       objetZoome: this.objetZoome?.id ?? null,
       lumiere: this.lumiereAllumee(),
-      halos: [...this.objetsAvecHalo().map((o) => o.id), ...this.piecesAvecHalo().map((p) => p.id)],
+      proches: [...this.objetsAPortee().map((o) => o.id), ...this.piecesAPrendre().map((p) => p.id)],
       examen: this.tenu ? this.tenu.id : null,
       examenOccupe: this.examen.occupe,
       sac: [...this.sac],
@@ -1749,18 +1770,18 @@ export class Jeu {
     return { x: ((p.x + 1) / 2) * window.innerWidth, y: ((1 - p.y) / 2) * window.innerHeight };
   }
 
-  /** Position à l'écran d'un objet interactif, d'une pièce, de la marque d'un lieu ou d'un point [x, y, z] de la pièce. */
+  /** Position à l'écran d'un objet interactif, d'une pièce, du sol d'un lieu ou d'un point [x, y, z] de la pièce. */
   aLEcran(id: string | [number, number, number]): { x: number; y: number; devant: boolean; derriere: boolean } | null {
     const objet = this.niveau.objets.find((o) => o.id === id);
     const piece = typeof id === 'string' ? this.pieces.get(id) : undefined;
-    const marque = typeof id === 'string' ? this.marques.get(id) : undefined;
+    const lieu = this.niveau.lieux.find((l) => l.id === id);
     const p = new THREE.Vector3();
     if (typeof id !== 'string') p.set(id[0], id[1], id[2]);
     // Un tiroir se désigne par sa façade (son milieu est caché dans le meuble tant qu'il est fermé).
     else if (piece?.type === 'glissiere') piece.objet.getWorldPosition(p);
     else if (piece) p.copy(bornes(piece.objet).centre);
     else if (objet) p.copy(objet.vue.cible);
-    else if (marque) p.copy(marque.position);
+    else if (lieu) p.set(lieu.position[0], 0, lieu.position[1]);
     else return null;
     this.camera.updateMatrixWorld();
     p.project(this.camera);

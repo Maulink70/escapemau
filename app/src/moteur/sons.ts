@@ -1,6 +1,7 @@
 // Les sons du jeu, fabriqués sur place par le navigateur (Web Audio) : souffle
-// filtré et petites notes. Aucun fichier à charger, donc rien à télécharger et
-// tout marche hors ligne. Le son ne démarre qu'au premier geste du joueur
+// filtré et petites notes pour les bruitages, et une musique de fond lente et
+// sombre écrite note par note. Aucun fichier à charger, donc rien à télécharger
+// et tout marche hors ligne. Le son ne démarre qu'au premier geste du joueur
 // (règle des navigateurs).
 
 export type NomSon =
@@ -28,6 +29,29 @@ type Fabrique = (s: Sons, t: number) => void;
 
 const VOLUME = 1.4;
 
+// ---------- La musique de fond ----------
+// Ré mineur, très lent : une nappe grave qui change d'accord toutes les huit secondes,
+// quelques notes de boîte à musique qui résonnent, et par moments un filet aigu qui tremble.
+
+/** Durée d'un accord, en secondes. */
+const MESURE = 8;
+
+interface Accord {
+  basse: number;
+  nappe: [number, number, number];
+  chant: number[];
+}
+
+const RE: Accord = { basse: 73.42, nappe: [146.83, 174.61, 220], chant: [293.66, 349.23, 440, 587.33, 698.46] };
+const SI_BEMOL: Accord = { basse: 116.54, nappe: [146.83, 174.61, 233.08], chant: [293.66, 349.23, 466.16, 587.33] };
+const SOL: Accord = { basse: 98, nappe: [146.83, 196, 233.08], chant: [293.66, 392, 466.16, 587.33] };
+const LA: Accord = { basse: 110, nappe: [164.81, 220, 277.18], chant: [329.63, 440, 554.37, 659.25] };
+const MI_BEMOL: Accord = { basse: 77.78, nappe: [155.56, 196, 233.08], chant: [311.13, 392, 466.16, 622.25] };
+/** La suite d'accords, rejouée en boucle (un peu plus d'une minute). */
+const SUITE: Accord[] = [RE, SI_BEMOL, SOL, LA, RE, MI_BEMOL, RE, LA];
+/** Moments de la mesure (en secondes) où une note de boîte à musique peut tomber. */
+const TEMPS_DU_CHANT = [1, 2.5, 4, 5.5, 7];
+
 export class Sons {
   private ctx: AudioContext | null = null;
   private maitre: GainNode | null = null;
@@ -36,7 +60,12 @@ export class Sons {
   private tampon: AudioBuffer | null = null;
   private actif = true;
   private ambianceVoulue = false;
-  private battement = 0;
+  /** Entrée de l'écho de la musique. */
+  private echo: GainNode | null = null;
+  /** Jusqu'où (sur l'horloge du son) la musique est déjà écrite, et à quelle mesure on en est. */
+  private musiqueEcrite = 0;
+  private mesure = 0;
+  private derniereNote = 440;
   /** Les derniers sons demandés (pour le menu de test et les tests automatiques). */
   readonly journal: NomSon[] = [];
 
@@ -49,8 +78,8 @@ export class Sons {
       if (document.hidden) void this.ctx.suspend().catch(() => undefined);
       else if (this.actif) void this.ctx.resume().catch(() => undefined);
     });
-    // Le tic-tac de l'horloge, très discret, tant que l'ambiance joue.
-    window.setInterval(() => this.ticTac(), 1000);
+    // La musique s'écrit quelques secondes à l'avance, tant que l'ambiance joue.
+    window.setInterval(() => this.composer(), 1000);
   }
 
   estActif(): boolean {
@@ -126,41 +155,142 @@ export class Sons {
 
   private reglerAmbiance(): void {
     const ctx = this.ctx;
-    if (!ctx || !this.maitre || !this.tampon) return;
+    if (!ctx || !this.maitre) return;
     if (!this.ambianceMontee) {
       if (!this.ambianceVoulue) return;
       this.ambianceMontee = true;
       this.voixAmbiance = ctx.createGain();
       this.voixAmbiance.gain.value = 0;
       this.voixAmbiance.connect(this.maitre);
-      // Un souffle grave, qui enfle et retombe lentement : le vent derrière la fenêtre.
-      const source = ctx.createBufferSource();
-      source.buffer = this.tampon;
-      source.loop = true;
-      const filtre = ctx.createBiquadFilter();
-      // Assez haut pour sortir d'un haut-parleur de téléphone, assez sourd pour rester un fond.
-      filtre.type = 'bandpass';
-      filtre.frequency.value = 420;
-      filtre.Q.value = 0.5;
-      const niveau = ctx.createGain();
-      niveau.gain.value = 0.16;
-      const lent = ctx.createOscillator();
-      lent.frequency.value = 0.07;
-      const profondeur = ctx.createGain();
-      profondeur.gain.value = 0.08;
-      lent.connect(profondeur).connect(niveau.gain);
-      source.connect(filtre).connect(niveau).connect(this.voixAmbiance);
-      source.start();
-      lent.start();
+      // Un écho qui s'éteint doucement : les notes résonnent comme dans une grande pièce vide.
+      this.echo = ctx.createGain();
+      const retard = ctx.createDelay(1);
+      retard.delayTime.value = 0.46;
+      const sourdine = ctx.createBiquadFilter();
+      sourdine.type = 'lowpass';
+      sourdine.frequency.value = 1700;
+      const retour = ctx.createGain();
+      retour.gain.value = 0.42;
+      this.echo.connect(retard).connect(sourdine).connect(retour).connect(retard);
+      sourdine.connect(this.voixAmbiance);
     }
     this.voixAmbiance?.gain.setTargetAtTime(this.ambianceVoulue ? 1 : 0, ctx.currentTime, 0.5);
+    this.composer();
   }
 
-  private ticTac(): void {
-    if (!this.ambianceVoulue || !this.actif || !this.ctx || this.ctx.state !== 'running' || !this.voixAmbiance) return;
-    this.battement = 1 - this.battement;
-    const t = this.ctx.currentTime + 0.02;
-    this.souffle(t, 'bandpass', this.battement ? 2500 : 1900, 0, 5, 0.03, 0.1, this.voixAmbiance);
+  /** Écrit la suite de la musique, quelques secondes à l'avance. */
+  private composer(): void {
+    const ctx = this.ctx;
+    if (!this.ambianceVoulue || !this.actif || !ctx || ctx.state !== 'running' || !this.voixAmbiance) return;
+    // Après une pause, on repart de maintenant (les notes déjà écrites se sont tues pendant ce temps).
+    if (this.musiqueEcrite < ctx.currentTime) this.musiqueEcrite = ctx.currentTime + 0.15;
+    while (this.musiqueEcrite < ctx.currentTime + 3) {
+      try {
+        this.ecrireMesure(this.musiqueEcrite, this.mesure);
+      } catch {
+        // Une mesure ratée ne doit jamais gêner le jeu.
+      }
+      this.musiqueEcrite += MESURE;
+      this.mesure++;
+    }
+  }
+
+  /** Une mesure de musique à partir de l'instant `t` : la nappe, la basse, quelques notes, parfois un filet aigu. */
+  private ecrireMesure(t: number, numero: number): void {
+    const accord = SUITE[numero % SUITE.length];
+    for (const f of accord.nappe) this.nappe(t, f, 0.012);
+    this.nappe(t, accord.basse, 0.02, 'triangle', 420);
+    this.nappe(t, accord.basse * 2, 0.009, 'triangle', 420);
+    // Deux ou trois notes de boîte à musique, jamais aux mêmes moments ; de temps en temps, le silence.
+    if (Math.random() > 0.14) {
+      const combien = Math.random() < 0.5 ? 2 : 3;
+      const moments = [...TEMPS_DU_CHANT].sort(() => Math.random() - 0.5).slice(0, combien).sort((a, b) => a - b);
+      for (const moment of moments) {
+        // De préférence une note voisine de la précédente : la mélodie avance à petits pas.
+        const choix = [...accord.chant].sort((a, b) => Math.abs(a - this.derniereNote) - Math.abs(b - this.derniereNote));
+        const f = choix[Math.random() < 0.6 ? 1 : Math.random() < 0.5 ? 0 : Math.min(2, choix.length - 1)];
+        this.derniereNote = f;
+        this.carillon(t + moment, f, 0.06);
+      }
+    }
+    // Un filet aigu qui tremble, une mesure sur trois environ.
+    if (numero % 3 === 2) this.filet(t + 1.5, accord.chant[accord.chant.length - 1] * 2, MESURE - 2.5, 0.009);
+  }
+
+  /** Une note tenue de la nappe : deux ondes un peu désaccordées, assourdies, qui montent et retombent lentement. */
+  private nappe(t: number, f: number, volume: number, forme: OscillatorType = 'sawtooth', coupure = 900): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.voixAmbiance) return;
+    const filtre = ctx.createBiquadFilter();
+    filtre.type = 'lowpass';
+    filtre.Q.value = 0.6;
+    filtre.frequency.setValueAtTime(coupure * 0.55, t);
+    filtre.frequency.linearRampToValueAtTime(coupure, t + MESURE * 0.5);
+    filtre.frequency.linearRampToValueAtTime(coupure * 0.55, t + MESURE + 3);
+    const g = ctx.createGain();
+    // Chaque accord monte pendant que le précédent retombe : on ne sent pas la couture.
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(volume, t + 3);
+    g.gain.setValueAtTime(volume, t + MESURE);
+    g.gain.linearRampToValueAtTime(0, t + MESURE + 3);
+    filtre.connect(g).connect(this.voixAmbiance);
+    for (const ecart of [1.003, 0.997]) {
+      const o = ctx.createOscillator();
+      o.type = forme;
+      o.frequency.value = f * ecart;
+      o.connect(filtre);
+      o.start(t);
+      o.stop(t + MESURE + 3.1);
+    }
+  }
+
+  /** Une note de boîte à musique : claire, qui s'éteint lentement, reprise par l'écho. */
+  private carillon(t: number, f: number, volume: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.voixAmbiance) return;
+    const sortie = ctx.createGain();
+    sortie.connect(this.voixAmbiance);
+    if (this.echo) sortie.connect(this.echo);
+    for (const [rang, part, duree] of [
+      [1, 1, 3.6],
+      [2, 0.3, 2.2],
+      [3.01, 0.1, 0.9],
+    ]) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = f * rang;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(volume * part, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + duree);
+      o.connect(g).connect(sortie);
+      o.start(t);
+      o.stop(t + duree + 0.05);
+    }
+  }
+
+  /** Un filet de son aigu, qui tremble un peu : il apparaît et disparaît sans attaque. */
+  private filet(t: number, f: number, duree: number, volume: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.voixAmbiance) return;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = f;
+    const tremblement = ctx.createOscillator();
+    tremblement.frequency.value = 4.6;
+    const ampleur = ctx.createGain();
+    ampleur.gain.value = f * 0.004;
+    tremblement.connect(ampleur).connect(o.frequency);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(volume, t + duree * 0.45);
+    g.gain.linearRampToValueAtTime(0, t + duree);
+    o.connect(g).connect(this.voixAmbiance);
+    if (this.echo) g.connect(this.echo);
+    o.start(t);
+    tremblement.start(t);
+    o.stop(t + duree + 0.05);
+    tremblement.stop(t + duree + 0.05);
   }
 
   // ---------- Briques ----------

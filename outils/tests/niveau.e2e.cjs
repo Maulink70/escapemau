@@ -1,5 +1,5 @@
 // Test de bout en bout de la livraison 3 : le niveau 1 joué du début à la fin
-// (symboles notés dans le carnet, cadran, tiroir du coffret, vitrine, engrenages,
+// (symboles notés dans le carnet, cadran, tiroir du coffret, vitrine et boîte à molettes, engrenages,
 // manivelle, clé, porte, scène de fin), sauvegarde et reprise, plusieurs joueurs,
 // écran des niveaux, étapes du menu de test, tablette et téléphone.
 // Usage : npm run build && npm test
@@ -246,21 +246,42 @@ async function scenarioNiveau(navigateur) {
   await photo(p, '03-tiroir-du-coffret');
   verifier('le petit engrenage va dans le sac', await ramasser(p, 'petit-engrenage'));
 
-  // La vitrine : le loquet, puis le grand engrenage
+  // La vitrine : le loquet, puis la boîte à molettes qui cache le grand engrenage
   await sortir(p);
   await zoomerSur(p, 'vitrine');
-  pos = await aLEcran(p, 'grand-engrenage');
+  pos = await aLEcran(p, 'boite');
   await p.mouse.click(pos.x, pos.y);
   await p.waitForTimeout(400);
   e = await etat(p);
-  verifier('vitrine fermée : on ne prend pas le grand engrenage à travers la vitre', e.examen === null && !e.sac.includes('grand-engrenage') && /loquet/.test(await message(p)), await message(p));
+  verifier('vitrine fermée : on ne touche pas la boîte à travers la vitre', e.objetZoome === 'vitrine' && e.examen === null && /loquet/.test(await message(p)), await message(p));
   pos = await aLEcran(p, 'loquet');
   await p.mouse.click(pos.x, pos.y);
   verifier('le loquet soulevé ouvre la porte vitrée', await attendre(p, () => window.__jeu.etat().propre.vitrine === true));
   await p.waitForTimeout(1800);
   await photo(p, '04-vitrine-ouverte');
-  verifier('le grand engrenage va dans le sac', await ramasser(p, 'grand-engrenage'));
+  verifier("la vitrine ouverte : pas d'engrenage en vue, la boîte est fermée", (await etat(p)).propre.boite === false && !(await etat(p)).proches.includes('grand-engrenage'), JSON.stringify((await etat(p)).proches));
+  pos = await aLEcran(p, 'boite');
+  await p.mouse.click(pos.x, pos.y);
+  verifier('un appui sur la boîte la montre de près', await attendre(p, () => { const x = window.__jeu.etat(); return x.mode === 'zoom' && x.objetZoome === 'boite' && !x.enTransition; }));
+  await p.waitForTimeout(500);
+  verifier('la boîte et ses trois dessins se notent dans le carnet', (await etat(p)).carnet.includes('boite'), JSON.stringify((await etat(p)).carnet));
+  await photo(p, '04b-boite');
+  // Quatre bougies, trois cristaux, deux bocaux dans la pièce : quatre, trois et deux points
+  for (const [n, appuis] of [[1, 3], [2, 2], [3, 1]]) {
+    for (let i = 1; i <= appuis; i++) {
+      pos = await aLEcran(p, `molette-${n}`);
+      await p.mouse.click(pos.x, pos.y);
+      await attendre(p, ([id, cran]) => window.__jeu.etat().pieces[id] === cran, [`molette-${n}`, i], 15000);
+      await p.waitForTimeout(300);
+    }
+    if (n === 2) verifier('tant que les trois molettes ne sont pas réglées, la boîte reste fermée', (await etat(p)).propre.boite === false, JSON.stringify((await etat(p)).pieces));
+  }
+  verifier('quatre, trois et deux points : le couvercle de la boîte se soulève', (await attendre(p, () => window.__jeu.etat().propre.boite === true)) && /couvercle de la boîte|grand engrenage/.test(await message(p)), await message(p));
+  await p.waitForTimeout(1400);
+  await photo(p, '04c-boite-ouverte');
+  verifier('le grand engrenage, sorti de la boîte, va dans le sac', await ramasser(p, 'grand-engrenage'));
   await sortir(p);
+  verifier('Retour ramène de la boîte à la vitrine, puis dans la pièce', (await etat(p)).mode === 'piece');
 
   // Sauvegarde : on recharge la page, la partie reprend où elle en était
   e = await etat(p);
@@ -273,7 +294,7 @@ async function scenarioNiveau(navigateur) {
   await repos(p);
   e = await etat(p);
   verifier('la partie reprend : sac, cadran, lumière, carnet et tiroirs comme avant',
-    e.sac.slice().sort().join() === 'grand-engrenage,petit-engrenage' && e.propre.cadran && e.propre.vitrine && e.propre.manette && e.lumiere && e.carnet.length === 4 && e.pieces['tiroir-coffret'] === 1 && e.pieces['anneau-2'] === 4,
+    e.sac.slice().sort().join() === 'grand-engrenage,petit-engrenage' && e.propre.cadran && e.propre.vitrine && e.propre.boite && e.pieces['molette-1'] === 3 && e.propre.manette && e.lumiere && e.carnet.length === 5 && e.pieces['tiroir-coffret'] === 1 && e.pieces['anneau-2'] === 4,
     JSON.stringify([e.sac, e.propre, e.lumiere, e.carnet, e.pieces]));
   verifier('on reprend au même endroit, avec le temps déjà passé', loin(e.position, avant.position) < 0.1 && e.temps >= avant.temps - 1 && e.temps < avant.temps + 15, JSON.stringify([e.position, avant, e.temps]));
 
@@ -328,10 +349,24 @@ async function scenarioNiveau(navigateur) {
   await p.mouse.click(pos.x, pos.y);
   verifier('tourner la clé lance la scène de fin', await attendre(p, () => window.__jeu.etat().mode === 'fin'));
   verifier('pendant la scène, plus de boutons à l\'écran', !(await p.isVisible('#btn-sac')) && !(await p.isVisible('#btn-carnet')));
-  const fin = await p.waitForSelector('#fin:not([hidden])', { timeout: 150000 }).then(() => true, () => false);
-  verifier("l'écran de fin s'affiche", fin);
-  verifier('il donne le temps, les indices et annonce le niveau 2', /^\d+:\d\d$/.test(await texte(p, '#fin-temps')) && (await texte(p, '#fin-indices')) === '0' && /niveau 2 est débloqué/.test(await texte(p, '#fin-suite')), await texte(p, '#fin-suite'));
-  await photo(p, '08-fin');
+  // Après la porte : une phrase, « Suite », puis deux portes
+  const suite = await p.waitForSelector('#suite:not([hidden])', { timeout: 150000 }).then(() => true, () => false);
+  verifier('après la porte : « Facile hein ? Maintenant les choses sérieuses… » et un bouton « Suite »', suite && /^Facile hein \? Maintenant les choses sérieuses…$/.test(await texte(p, '#suite-texte')) && (await texte(p, '#btn-suite')).trim() === 'Suite' && !(await p.isVisible('#fin')), await texte(p, '#suite-texte'));
+  await photo(p, '08-facile');
+  await p.click('#btn-suite');
+  verifier('« Suite » place le joueur devant deux portes', (await attendre(p, () => window.__jeu.etat().mode === 'portes')) && !(await p.isVisible('#suite')) && /Deux portes/.test(await message(p)), await message(p));
+  await p.waitForTimeout(700);
+  const portes = await p.evaluate(() => { const j = window.__jeu; return [j.aLEcran([-0.42, 1.2, -4.9]), j.aLEcran([0.42, 1.2, -4.9])]; });
+  verifier("les deux portes sont à l'écran, côte à côte", portes[0].devant && portes[1].devant && portes[0].x < portes[1].x - 150, JSON.stringify(portes));
+  await photo(p, '08b-portes');
+  await p.mouse.click(portes[1].x, portes[1].y);
+  await p.waitForTimeout(400);
+  verifier('la porte « Savièse » est bloquée', /Savièse » est bloquée/.test(await message(p)) && (await etat(p)).mode === 'portes' && !(await p.isVisible('#fin')), await message(p));
+  await p.mouse.click(portes[0].x, portes[0].y);
+  const fin = await p.waitForSelector('#fin:not([hidden])', { timeout: 20000 }).then(() => true, () => false);
+  verifier("la porte « Auvernier » mène à l'écran de fin", fin);
+  verifier('il donne le temps, les indices et annonce le niveau 2 derrière la porte « Auvernier »', /^\d+:\d\d$/.test(await texte(p, '#fin-temps')) && (await texte(p, '#fin-indices')) === '0' && /Auvernier » mène au niveau 2/.test(await texte(p, '#fin-suite')), await texte(p, '#fin-suite'));
+  await photo(p, '08c-fin');
 
   // Écran des niveaux, rejouer
   await p.click('#btn-fin-niveaux');
@@ -437,6 +472,25 @@ async function scenarioDoigt(navigateur) {
   await photo(p, '10-tablette-carnet');
   await p.tap('#carnet-fermer');
 
+  // La vitrine et sa boîte à molettes au doigt
+  await p.keyboard.press('Escape');
+  await repos(p);
+  await zoomerSur(p, 'vitrine');
+  pos = await aLEcran(p, 'loquet');
+  await p.touchscreen.tap(pos.x, pos.y);
+  verifier('le loquet se soulève au doigt', await attendre(p, () => window.__jeu.etat().propre.vitrine === true, null, 15000));
+  await p.waitForTimeout(1800);
+  pos = await aLEcran(p, 'boite');
+  await p.touchscreen.tap(pos.x, pos.y);
+  verifier('un appui du doigt sur la boîte la montre de près', await attendre(p, () => { const x = window.__jeu.etat(); return x.mode === 'zoom' && x.objetZoome === 'boite' && !x.enTransition; }, null, 30000));
+  await p.waitForTimeout(500);
+  pos = await aLEcran(p, 'molette-2');
+  await p.touchscreen.tap(pos.x, pos.y);
+  verifier('un appui du doigt fait avancer une molette d\'un cran', await attendre(p, () => window.__jeu.etat().pieces['molette-2'] === 1, null, 15000), JSON.stringify((await etat(p)).pieces));
+  await photo(p, '10b-tablette-boite');
+  await p.tap('#btn-retour');
+  verifier('Retour, au doigt, ramène de la boîte à la vitrine', await attendre(p, () => { const x = window.__jeu.etat(); return x.mode === 'zoom' && x.objetZoome === 'vitrine' && !x.enTransition; }, null, 30000));
+
   // Manivelle au doigt, puis la clé
   await p.evaluate(() => window.__jeu.sauterA('mecanisme'));
   await p.waitForTimeout(400);
@@ -476,9 +530,23 @@ async function scenarioDoigt(navigateur) {
   await zoomerSur(t.p, 'serrure');
   const pos2 = await aLEcran(t.p, 'cle-serrure');
   await t.p.touchscreen.tap(pos2.x, pos2.y);
-  const fin = await t.p.waitForSelector('#fin:not([hidden])', { timeout: 150000 }).then(() => true, () => false);
+  const suite = await t.p.waitForSelector('#suite:not([hidden])', { timeout: 150000 }).then(() => true, () => false);
+  const horsSuite = suite ? await dansLEcran(t.p, ['suite-texte', 'btn-suite']) : ['suite'];
+  verifier('téléphone : la clé tournée du doigt mène à « Facile hein ? », qui tient dans l\'écran', suite && horsSuite.length === 0, JSON.stringify(horsSuite));
+  await photo(t.p, '13-telephone-facile');
+  await t.p.tap('#btn-suite');
+  await attendre(t.p, () => window.__jeu.etat().mode === 'portes');
+  await t.p.waitForTimeout(700);
+  const portesT = await t.p.evaluate(() => { const j = window.__jeu; return [j.aLEcran([-0.42, 1.2, -4.9]), j.aLEcran([0.42, 1.2, -4.9])]; });
+  verifier('téléphone : les deux portes sont à l\'écran', portesT[0].devant && portesT[1].devant, JSON.stringify(portesT));
+  await photo(t.p, '13b-telephone-portes');
+  await t.p.touchscreen.tap(portesT[1].x, portesT[1].y);
+  await t.p.waitForTimeout(400);
+  verifier('téléphone : « Savièse » est bloquée au doigt aussi', /Savièse » est bloquée/.test(await message(t.p)), await message(t.p));
+  await t.p.touchscreen.tap(portesT[0].x, portesT[0].y);
+  const fin = await t.p.waitForSelector('#fin:not([hidden])', { timeout: 20000 }).then(() => true, () => false);
   const hors = fin ? await dansLEcran(t.p, ['fin-temps', 'btn-fin-niveaux', 'btn-fin-rejouer']) : ['fin'];
-  verifier("téléphone : la clé tournée du doigt mène à l'écran de fin, qui tient dans l'écran", fin && hors.length === 0, JSON.stringify(hors));
+  verifier("téléphone : « Auvernier » mène à l'écran de fin, qui tient dans l'écran", fin && hors.length === 0, JSON.stringify(hors));
   await photo(t.p, '13-telephone-fin');
   verifier('aucune erreur JavaScript (téléphone)', t.erreurs.length === 0, JSON.stringify(t.erreurs));
   await t.contexte.close();

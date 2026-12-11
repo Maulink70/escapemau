@@ -21,16 +21,24 @@
       <button id="btn-menu" class="bouton-hud" aria-label="Menu">☰</button>
       <div id="message" role="status" aria-live="polite"></div>
 
-      <!-- Le sac : petite icône en bas à gauche ; ouverte, une rangée de carrés à sa droite -->
+      <!-- Le sac : une icône toujours affichée en bas à gauche ; un appui ouvre un petit cadre avec un carré par objet -->
       <button id="btn-sac" aria-label="Ouvrir le sac">
+        <!-- Une sacoche à rabat, sans lanière -->
         <svg viewBox="0 0 48 48" aria-hidden="true">
-          <path d="M17 15v-3a7 7 0 0 1 14 0v3" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
-          <path d="M11 15h26l4 23a4 4 0 0 1-4 5H11a4 4 0 0 1-4-5z" fill="currentColor" />
-          <rect x="19" y="23" width="10" height="8" rx="2" fill="#1a1408" />
+          <path d="M8 15h32a3 3 0 0 1 3 3v19a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5V18a3 3 0 0 1 3-3z" fill="currentColor" />
+          <path d="M6 16h36v7c0 5-5 9-11 9H17C11 32 6 28 6 23z" fill="currentColor" stroke="#1a1408" stroke-width="2" stroke-linejoin="round" />
+          <path d="M11 8h26a4 4 0 0 1 4 4v3H7v-3a4 4 0 0 1 4-4z" fill="currentColor" />
+          <rect x="20.5" y="26" width="7" height="10" rx="1.5" fill="#1a1408" />
+          <rect x="22.5" y="29" width="3" height="4" rx="1" fill="currentColor" />
         </svg>
         <span id="sac-nombre" hidden></span>
       </button>
-      <div id="sac" hidden>
+      <div id="sac" role="dialog" aria-label="Contenu du sac" hidden>
+        <div class="sac-entete">
+          <span>Sac</span>
+          <button id="sac-fermer" aria-label="Fermer le sac">×</button>
+        </div>
+        <p id="sac-vide" hidden>Ton sac est vide.</p>
         <div id="sac-grille"></div>
       </div>
       <!-- Le carnet : ce qu'on a vu d'important s'y note tout seul -->
@@ -161,6 +169,14 @@
         <button id="btn-recommencer" class="bouton-secondaire">Recommencer le niveau</button>
         <button id="btn-accueil" class="bouton-secondaire">Retour à l'accueil</button>
         <p id="version-pause" class="version"></p>
+      </div>
+    </div>
+
+    <!-- Après la scène de fin : une phrase, puis le joueur se retrouve devant les portes de la suite -->
+    <div id="suite" class="ecran" hidden>
+      <div class="carte-accueil">
+        <p id="suite-texte" class="suite-texte"></p>
+        <button id="btn-suite" class="bouton-principal">Suite</button>
       </div>
     </div>
 

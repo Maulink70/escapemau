@@ -27,8 +27,8 @@ const LECONS: Lecon[] = [
   },
   {
     id: 'zoomer',
-    doigt: 'Un objet brille ? Double appui dessus pour le regarder de près.',
-    souris: 'Un objet brille ? Double clic dessus pour le regarder de près.',
+    doigt: 'Approche-toi d\'un objet, puis double appui dessus pour le regarder de près.',
+    souris: 'Approche-toi d\'un objet, puis double clic dessus pour le regarder de près.',
     attente: 2,
   },
   {
@@ -50,8 +50,8 @@ const PATIENCE = 28;
 
 export interface Situation {
   mode: Mode;
-  /** Nombre d'objets en surbrillance. */
-  halos: number;
+  /** Nombre d'objets à portée de main. */
+  proches: number;
   /** Faux quand autre chose occupe l'écran (objet tenu, panneau ouvert, pause). */
   libre: boolean;
 }
@@ -139,7 +139,7 @@ export class Gestes {
   }
 
   private convient(lecon: Lecon, s: Situation): boolean {
-    if (lecon.id === 'zoomer') return s.mode === 'piece' && s.halos > 0;
+    if (lecon.id === 'zoomer') return s.mode === 'piece' && s.proches > 0;
     if (lecon.id === 'approcher' || lecon.id === 'retour') return s.mode === 'zoom';
     return s.mode === 'piece';
   }

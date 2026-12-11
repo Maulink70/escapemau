@@ -113,7 +113,7 @@ async function scenarioOrdinateur(navigateur) {
   await p.mouse.click(pos.x, pos.y);
   await repos(p);
   e = await etat(p);
-  verifier('dans la pénombre aussi, un clic sur le coffret mène à la table', e.lieu === 'E' && e.halos.includes('coffret') && !/sombre/.test(await message(p)), JSON.stringify([e.lieu, e.halos]));
+  verifier('dans la pénombre aussi, un clic sur le coffret mène à la table', e.lieu === 'E' && e.proches.includes('coffret') && !/sombre/.test(await message(p)), JSON.stringify([e.lieu, e.proches]));
 
   // Marche libre : un clic sur le sol, n'importe où
   await p.evaluate(() => window.__jeu.recommencer());
@@ -122,7 +122,7 @@ async function scenarioOrdinateur(navigateur) {
   await repos(p);
   e = await etat(p);
   verifier("un clic sur le sol mène à l'endroit touché", loin(e.position, [1.2, 1.9]) < 0.15 && e.lieu === null && e.mode === 'piece', JSON.stringify(e.position));
-  verifier("là où il n'y a rien à faire : aucun halo", e.halos.length === 0, JSON.stringify(e.halos));
+  verifier("là où il n'y a rien à faire : rien n'est à portée", e.proches.length === 0, JSON.stringify(e.proches));
 
   // On ne traverse pas la table : le trajet la contourne
   await p.evaluate(() => window.__jeu.allerA('A')); await repos(p);
@@ -135,7 +135,7 @@ async function scenarioOrdinateur(navigateur) {
     await p.waitForTimeout(40);
   }
   verifier('pour passer derrière la table, on la contourne', loin(e.position, [0, -1.3]) < 0.05 && auPlusPres > 0.3, `au plus près : ${auPlusPres.toFixed(2)} m`);
-  verifier('derrière la table, le coffret est à portée', e.halos.includes('coffret'), JSON.stringify(e.halos));
+  verifier('derrière la table, le coffret est à portée (et rien n\'est mis en surbrillance)', e.proches.includes('coffret') && e.halos === undefined, JSON.stringify(e.proches));
 
   // Un point dans un meuble : on s'arrête au bord
   await p.evaluate(() => window.__jeu.allerAuPoint(0, 0)); await repos(p);
@@ -155,14 +155,22 @@ async function scenarioOrdinateur(navigateur) {
   verifier('un clic sur la fenêtre : on va se placer devant et on la regarde', loin(e.position, [-2.0, 0.15]) < 0.25 && e.lieu === null && Math.abs(pos.x - 640) < 60 && Math.abs(pos.y - 360) < 60, JSON.stringify([e.position, pos]));
   await p.evaluate(() => window.__jeu.recommencer());
 
-  // Déplacement par clic sur la marque au sol du bureau
+  // Plus de marque au sol : un clic à l'emplacement d'un lieu est un simple pas sur le sol
   pos = await tournerVers(p, 'B');
-  verifier('en tournant le regard, la marque du bureau vient à l\'écran', pos && pos.devant, JSON.stringify(pos));
   await p.mouse.click(pos.x, pos.y);
   await repos(p);
   e = await etat(p);
-  verifier('un clic sur la marque mène au bureau', e.lieu === 'B');
-  verifier('halo sur les objets du bureau', e.halos.includes('tasse') && e.halos.includes('tiroir') && e.halos.length === 2, JSON.stringify(e.halos));
+  verifier("plus de cercle au sol : un clic à l'emplacement du bureau est un simple pas", e.lieu === null && e.mode === 'piece', JSON.stringify([e.lieu, e.position]));
+  await p.evaluate(() => window.__jeu.recommencer());
+
+  // Déplacement par clic sur un meuble : on va se placer devant
+  pos = await tournerVers(p, 'tiroir');
+  verifier('en tournant le regard, le bureau vient à l\'écran', pos && pos.devant, JSON.stringify(pos));
+  await p.mouse.click(pos.x, pos.y);
+  await repos(p);
+  e = await etat(p);
+  verifier('un clic sur le bureau y mène', e.lieu === 'B');
+  verifier('les objets du bureau sont à portée', e.proches.includes('tasse') && e.proches.includes('tiroir') && e.proches.length === 2, JSON.stringify(e.proches));
 
   // Clic simple sur un objet proche : astuce ; double clic : zoom
   pos = await tournerVers(p, 'tasse');
@@ -172,7 +180,7 @@ async function scenarioOrdinateur(navigateur) {
   await p.mouse.click(pos.x, pos.y); await p.waitForTimeout(90); await p.mouse.click(pos.x, pos.y);
   await p.waitForFunction(() => window.__jeu.etat().mode === 'zoom', null, { timeout: 30000 });
   e = await etat(p);
-  verifier('double clic : vue rapprochée de la tasse, halo sur ce qu\'on peut prendre', e.objetZoome === 'tasse' && e.halos.join() === 'tasse-en-main', JSON.stringify(e.halos));
+  verifier('double clic : vue rapprochée de la tasse, qu\'on peut prendre', e.objetZoome === 'tasse' && e.proches.join() === 'tasse-en-main', JSON.stringify(e.proches));
   verifier('le bouton Retour apparaît', await p.isVisible('#btn-retour'));
 
   // Tourner autour de l'objet, se rapprocher à la molette
@@ -215,7 +223,7 @@ async function scenarioOrdinateur(navigateur) {
   await p.mouse.click(pos.x, pos.y);
   await repos(p);
   e = await etat(p);
-  verifier('lumière allumée : un clic mène à la table', e.lieu === 'E' && e.halos.includes('coffret'));
+  verifier('lumière allumée : un clic mène à la table', e.lieu === 'E' && e.proches.includes('coffret'));
   pos = await tournerVers(p, 'coffret');
   await p.mouse.dblclick(pos.x, pos.y);
   await p.waitForFunction(() => window.__jeu.etat().mode === 'zoom', null, { timeout: 30000 });
@@ -235,11 +243,11 @@ async function scenarioTelephone(navigateur) {
   await p.tap('#btn-creer-joueur');
   await p.tap('#btn-jouer');
   await p.tap('#test-fermer');
-  let pos = await tournerVers(p, 'D');
+  let pos = await tournerVers(p, 'interrupteur');
   await p.touchscreen.tap(pos.x, pos.y);
   await repos(p);
   let e = await etat(p);
-  verifier("un appui sur la marque mène à l'interrupteur", e.lieu === 'D' && e.halos.includes('interrupteur'));
+  verifier("un appui sur l'interrupteur, de loin, y mène", e.lieu === 'D' && e.proches.includes('interrupteur'), JSON.stringify([e.lieu, e.proches]));
   pos = await tournerVers(p, [1.0, 0, 0.6]);
   await p.touchscreen.tap(pos.x, pos.y);
   await repos(p);

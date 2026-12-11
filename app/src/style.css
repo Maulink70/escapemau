@@ -133,8 +133,7 @@ body {
   opacity: 1;
 }
 
-#hud.avec-actions #message,
-#hud.sac-ouvert #message {
+#hud.avec-actions #message {
   bottom: max(100px, calc(env(safe-area-inset-bottom) + 86px));
 }
 
@@ -212,13 +211,55 @@ body {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
 }
 
-/* Sac ouvert : une rangée de carrés à droite de l'icône. On continue de jouer derrière. */
+/* Sac ouvert : un petit cadre au-dessus de l'icône, un carré par objet. On continue de jouer à côté. */
 #sac {
   position: absolute;
-  left: calc(max(12px, env(safe-area-inset-left)) + 78px);
-  right: calc(max(12px, env(safe-area-inset-right)) + 148px);
-  bottom: max(12px, env(safe-area-inset-bottom));
-  pointer-events: none;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 78px);
+  width: max-content;
+  min-width: 170px;
+  max-width: min(332px, calc(100vw - 24px));
+  padding: 6px 10px 10px;
+  pointer-events: auto;
+  background: rgba(27, 22, 15, 0.96);
+  border: 2px solid var(--laiton-sombre);
+  border-radius: 16px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.6);
+  animation: sac-arrive 0.16s ease-out;
+}
+
+@keyframes sac-arrive {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+.sac-entete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  font-size: 18px;
+  letter-spacing: 1.5px;
+  color: var(--laiton);
+}
+
+#sac-fermer {
+  width: 40px;
+  height: 36px;
+  margin-right: -6px;
+  font-size: 26px;
+  line-height: 1;
+  color: var(--texte);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+#sac-vide {
+  margin: 4px 0 2px;
+  font-size: 16px;
+  color: var(--texte);
+  opacity: 0.8;
 }
 
 /* Un objet tenu devant les yeux : les carrés s'effacent le temps de le regarder. */
@@ -255,7 +296,7 @@ body {
 
 #sac-grille {
   display: flex;
-  flex-wrap: wrap-reverse;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -268,15 +309,8 @@ body {
   background: rgba(36, 29, 19, 0.94);
   border: 2px solid var(--laiton-sombre);
   border-radius: 14px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
   cursor: grab;
   touch-action: none;
-  animation: case-arrive 0.16s ease-out;
-}
-
-@keyframes case-arrive {
-  from { opacity: 0; transform: translateX(-14px); }
-  to { opacity: 1; transform: none; }
 }
 
 .case img {
@@ -792,6 +826,14 @@ body.scene-de-fin #fondu {
 
 /* ---------- Écrans (joueurs, accueil, niveaux, pause, fin) ---------- */
 
+.suite-texte {
+  margin: 6px 0 22px;
+  font-size: 26px;
+  line-height: 1.35;
+  color: var(--laiton);
+}
+
+
 .ecran {
   position: fixed;
   inset: 0;
@@ -1123,8 +1165,13 @@ body.scene-de-fin #fondu {
     padding: 10px;
   }
   #sac {
-    left: calc(max(12px, env(safe-area-inset-left)) + 66px);
-    right: calc(max(12px, env(safe-area-inset-right)) + 134px);
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 66px);
+    max-width: min(346px, calc(100vw - 24px));
+    padding: 2px 8px 8px;
+  }
+  .sac-entete {
+    margin-bottom: 0;
+    font-size: 16px;
   }
   #btn-carnet,
   #btn-indice {

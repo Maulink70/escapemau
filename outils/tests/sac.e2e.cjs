@@ -1,6 +1,6 @@
 // Test de bout en bout de la manipulation et du sac : pièces qu'on manipule (tiroir,
 // manette, anneaux), objets tenus devant les yeux (qu'on tourne, ou qu'on attrape pour
-// les emporter), sac (rangée de carrés, assemblage, utilisation sur le décor), sortie
+// les emporter), sac (icône toujours affichée, cadre de carrés, assemblage, utilisation sur le décor), sortie
 // de la vue rapprochée en dézoomant.
 // Usage : npm run build && npm test
 //         node outils/tests/sac.e2e.cjs http://localhost:4173 [dossier de captures]
@@ -148,7 +148,10 @@ async function scenarioOrdinateur(navigateur) {
   verifier('sac vide : pas de pastille de nombre', !(await p.isVisible('#sac-nombre')));
   await p.click('#btn-sac');
   await p.waitForTimeout(250);
-  verifier('sac vide : il ne s\'ouvre pas, un message le dit', /sac est vide/.test(await message(p)) && !(await etat(p)).sacOuvert, await message(p));
+  verifier("sac vide : le cadre s'ouvre quand même et le dit", (await etat(p)).sacOuvert && (await p.isVisible('#sac')) && (await p.isVisible('#sac-vide')) && /sac est vide/.test(await p.textContent('#sac-vide')));
+  await p.click('#sac-fermer');
+  await p.waitForTimeout(200);
+  verifier('la croix du cadre referme le sac', !(await etat(p)).sacOuvert && !(await p.isVisible('#sac')) && (await p.isVisible('#btn-sac')));
 
   // Le tiroir : un appui l'ouvre
   await zoomerSur(p, 'tiroir');
@@ -158,7 +161,7 @@ async function scenarioOrdinateur(navigateur) {
   verifier("un appui ouvre le tiroir", await attendre(p, () => window.__jeu.etat().pieces['tiroir-bureau'] === 1));
   await p.waitForTimeout(300);
   let e = await etat(p);
-  verifier('tiroir ouvert : la poignée en bois a son halo', e.halos.includes('poignee'), JSON.stringify(e.halos));
+  verifier('tiroir ouvert : la poignée en bois est à prendre', e.proches.includes('poignee'), JSON.stringify(e.proches));
   await photo(p, '01-tiroir-ouvert');
   // … un autre appui le referme, puis on le tire à la souris
   pos = await aLEcran(p, 'tiroir-bureau');
@@ -204,7 +207,7 @@ async function scenarioOrdinateur(navigateur) {
   await repos(p);
   verifier('la tasse se prend en main', (await etat(p)).examen === 'tasse-en-main');
   verifier('bouton « Reposer »', (await p.textContent('#btn-examen')) === 'Reposer');
-  verifier("pendant l'examen, l'icône du sac s'efface", !(await p.isVisible('#btn-sac')));
+  verifier("pendant qu'on tient un objet, l'icône du sac reste affichée", await p.isVisible('#btn-sac'));
   await glisserSouris(p, 640, 300, 640, 440);
   await photo(p, '03-tasse-fond');
   await p.keyboard.press('Escape');
@@ -226,17 +229,18 @@ async function scenarioOrdinateur(navigateur) {
   verifier('Retour range la tige dans le sac', await attendre(p, () => window.__jeu.etat().sac.length === 2));
   await repos(p);
   e = await etat(p);
-  verifier("la tige n'est plus sur l'étagère et on revient dans la pièce", e.mode === 'piece' && !e.halos.includes('tige') && e.halos.includes('peluche'), JSON.stringify(e.halos));
+  verifier("la tige n'est plus sur l'étagère et on revient dans la pièce", e.mode === 'piece' && !e.proches.includes('tige') && e.proches.includes('peluche'), JSON.stringify(e.proches));
 
-  // Le sac : une rangée de carrés à droite de l'icône, on continue de jouer derrière
+  // Le sac : un petit cadre au-dessus de l'icône, on continue de jouer à côté
   await p.click('#btn-sac');
   await p.waitForTimeout(400);
   let a = await centre(p, '.case[data-article="poignee"]');
   let b = await centre(p, '.case[data-article="tige"]');
   c = await centre(p, '#btn-sac');
   e = await etat(p);
-  verifier('le sac ouvert : deux carrés en bas, à droite de l\'icône', e.sacOuvert && (await p.locator('.case').count()) === 2 && a.gauche > c.droite && b.gauche > a.droite && a.haut > 620 && a.l <= 72 && a.h <= 72, JSON.stringify([a, b]));
-  verifier('sac ouvert : l\'icône, le carnet et les halos restent là', (await p.isVisible('#btn-sac')) && (await p.isVisible('#btn-carnet')) && e.halos.length > 0, JSON.stringify(e.halos));
+  const cadre = await centre(p, '#sac');
+  verifier("le sac ouvert : un petit cadre au-dessus de l'icône, avec deux carrés côte à côte", e.sacOuvert && (await p.locator('.case').count()) === 2 && cadre.bas <= c.haut && cadre.gauche < 40 && cadre.l <= 340 && cadre.h <= 150 && a.bas <= c.haut && b.gauche > a.droite && a.l <= 72 && a.h <= 72 && !(await p.isVisible('#sac-vide')), JSON.stringify([cadre, a, b]));
+  verifier("sac ouvert : l'icône et le carnet restent là, aucun objet n'est mis en surbrillance", (await p.isVisible('#btn-sac')) && (await p.isVisible('#btn-carnet')) && e.halos === undefined && e.proches.length > 0, JSON.stringify(e.proches));
   await photo(p, '04-sac-ouvert');
   const ici = e.position;
   // … on tourne le regard vers un point du sol, puis on y va d'un clic
@@ -261,9 +265,17 @@ async function scenarioOrdinateur(navigateur) {
   await repos(p);
   e = await etat(p);
   verifier('« Remettre dans le sac » le range', e.montre === null && e.sac.length === 2 && !(await p.isVisible('#btn-examen')));
-  // On l'attrape et on le lâche là où il n'y a rien : il retourne dans le sac
+  // Objet devant les yeux : l'icône du sac reste là ; un appui dessus le range et rouvre le sac
   await p.click('#btn-sac');
   await p.waitForTimeout(300);
+  await p.click('.case[data-article="poignee"]');
+  await repos(p);
+  verifier("objet devant les yeux : l'icône du sac reste affichée", (await etat(p)).montre === 'poignee' && (await p.isVisible('#btn-sac')));
+  await p.click('#btn-sac');
+  await repos(p);
+  e = await etat(p);
+  verifier("un appui sur l'icône range l'objet et rouvre le sac", e.montre === null && e.sacOuvert && e.sac.length === 2 && (await p.isVisible('.case[data-article="poignee"]')));
+  // On l'attrape et on le lâche là où il n'y a rien : il retourne dans le sac
   await p.click('.case[data-article="poignee"]');
   await repos(p);
   await p.mouse.move(640, 360); await p.mouse.down(); await p.mouse.move(660, 345, { steps: 3 }); await p.mouse.move(900, 200, { steps: 6 });
@@ -465,7 +477,9 @@ async function scenarioPetitsEcrans(navigateur) {
   await t.p.tap('#btn-sac');
   await t.p.waitForTimeout(500);
   const cases = await t.p.evaluate(() => [...document.querySelectorAll('.case')].map((c) => { const r = c.getBoundingClientRect(); return { haut: r.top, bas: r.bottom, gauche: r.left, droite: r.right, l: r.width }; }));
-  verifier('téléphone : le sac ouvert est une rangée de carrés en bas de l\'écran', cases.length === 2 && cases.every((c) => c.bas <= 390 && c.haut > 300 && c.gauche >= 0 && c.droite <= 844 && c.l >= 44), JSON.stringify(cases));
+  const cadreT = await centre(t.p, '#sac');
+  const iconeT = await centre(t.p, '#btn-sac');
+  verifier("téléphone : le sac ouvert est un petit cadre au-dessus de l'icône, tout entier dans l'écran", cases.length === 2 && cadreT.haut >= 0 && cadreT.bas <= iconeT.haut && cadreT.gauche >= 0 && cadreT.droite <= 844 && cases.every((c) => c.bas <= cadreT.bas && c.haut >= cadreT.haut && c.l >= 44), JSON.stringify([cadreT, cases]));
   await photo(t.p, '11-telephone-sac');
   await t.p.tap('.case[data-article="tige"]');
   await repos(t.p);
@@ -480,8 +494,8 @@ async function scenarioPetitsEcrans(navigateur) {
   await v.p.evaluate(() => { window.__jeu.donner('manette'); });
   await v.p.tap('#btn-sac');
   await v.p.waitForTimeout(500);
-  const cv = await v.p.evaluate(() => { const r = document.querySelector('.case').getBoundingClientRect(); return { haut: r.top / window.innerHeight, droite: r.right, gauche: r.left }; });
-  verifier('tablette à la verticale : le carré du sac est en bas, à côté de l\'icône', cv.haut > 0.9 && cv.gauche > 60 && cv.droite < 800, JSON.stringify(cv));
+  const cv = await v.p.evaluate(() => { const r = document.querySelector('.case').getBoundingClientRect(); const i = document.getElementById('btn-sac').getBoundingClientRect(); return { haut: r.top / window.innerHeight, bas: r.bottom, droite: r.right, gauche: r.left, icone: i.top }; });
+  verifier("tablette à la verticale : le carré du sac est en bas à gauche, juste au-dessus de l'icône", cv.haut > 0.8 && cv.bas <= cv.icone && cv.gauche >= 0 && cv.droite < 400, JSON.stringify(cv));
   await photo(v.p, '12-tablette-verticale-sac');
   await v.contexte.close();
 }

@@ -152,6 +152,14 @@ async function scenarioIndices(navigateur) {
     suite.push(i && i.etape === attendue && i.vus.length === 0 && i.total === 3 ? 'ok' : `${etape}→${i && i.etape}`);
   }
   verifier('l\'aide change avec l\'étape, et le compte des indices est gardé', suite.every((x) => x === 'ok'), JSON.stringify(suite));
+  // Devant la vitrine, l'aide parle de la boîte à molettes, où qu'on en soit du reste.
+  await p.evaluate(() => window.__jeu.sauterA('lumiere'));
+  await p.waitForTimeout(250);
+  await zoomerSur(p, 'vitrine');
+  const boite = await p.evaluate(() => window.__jeu.indice());
+  verifier('devant la vitrine, l\'aide parle de la boîte à molettes', boite && boite.etape === 'boite' && boite.total === 3 && boite.vus.length === 0, JSON.stringify(boite));
+  await p.keyboard.press('Escape');
+  await repos(p);
 
   // Les indices sont gardés avec la partie.
   await p.evaluate(() => window.__jeu.sauterA('manette'));
@@ -208,9 +216,19 @@ async function scenarioIndices(navigateur) {
   await zoomerSur(p, 'serrure');
   const cle = await aLEcran(p, 'cle-serrure');
   await p.mouse.click(cle.x, cle.y);
-  const fin = await p.waitForSelector('#fin:not([hidden])', { timeout: 150000 }).then(() => true, () => false);
+  const facile = await p.waitForSelector('#suite:not([hidden])', { timeout: 150000 }).then(() => true, () => false);
   s = await sons(p);
-  verifier('la clé, la porte et la réussite s\'entendent', fin && ['serrure', 'porte', 'succes'].every((n) => s.derniers.includes(n)), JSON.stringify(s.derniers));
+  verifier('la clé, la porte et la réussite s\'entendent', facile && ['serrure', 'porte', 'succes'].every((n) => s.derniers.includes(n)), JSON.stringify(s.derniers));
+  verifier('pendant « Facile hein ? », la musique se tait', !s.ambiance);
+  await p.click('#btn-suite');
+  await attendre(p, () => window.__jeu.etat().mode === 'portes');
+  verifier('devant les deux portes, la musique reprend', (await sons(p)).ambiance);
+  await p.evaluate(() => window.__jeu.choisirPorte('saviese'));
+  await p.waitForTimeout(200);
+  verifier('la porte bloquée fait entendre un refus', (await sons(p)).derniers.slice(-1)[0] === 'refus', JSON.stringify((await sons(p)).derniers.slice(-3)));
+  await p.evaluate(() => window.__jeu.choisirPorte('auvernier'));
+  const fin = await p.waitForSelector('#fin:not([hidden])', { timeout: 20000 }).then(() => true, () => false);
+  s = await sons(p);
   verifier('l\'écran de fin affiche les 3 indices utilisés', fin && (await texte(p, '#fin-indices')) === '3', await texte(p, '#fin-indices'));
   verifier('après la fin, plus d\'ambiance', !s.ambiance);
   await p.click('#btn-fin-niveaux');
@@ -242,7 +260,7 @@ async function scenarioGestes(navigateur) {
   await p.evaluate(() => window.__jeu.allerA('B'));
   await repos(p);
   verifier('se déplacer : appris', (await gestesAppris(p)).includes('marcher'));
-  verifier('devant un objet qui brille : la leçon du double clic', (await montre('zoomer')) && /Double clic/.test((await gesteMontre(p))?.texte ?? ''), JSON.stringify(await gesteMontre(p)));
+  verifier('devant un objet : la leçon du double clic', (await montre('zoomer')) && /double clic/.test((await gesteMontre(p))?.texte ?? ''), JSON.stringify(await gesteMontre(p)));
   await photo(p, '07-geste-zoomer');
   await zoomerSur(p, 'tiroir');
   verifier('en vue rapprochée : tourner autour et s\'approcher', (await gestesAppris(p)).includes('zoomer') && (await montre('approcher')) && /molette/.test((await gesteMontre(p))?.texte ?? ''), JSON.stringify(await gesteMontre(p)));

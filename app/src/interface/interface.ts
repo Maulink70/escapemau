@@ -23,7 +23,7 @@ function balise<K extends keyof HTMLElementTagNameMap>(nom: K, classe: string, t
   return e;
 }
 
-type Ecran = 'joueurs' | 'accueil' | 'niveaux' | 'fin';
+type Ecran = 'joueurs' | 'accueil' | 'niveaux' | 'suite' | 'fin';
 
 /** Le seul niveau jouable pour l'instant ; le suivant est annoncé. */
 const NIVEAU = 1;
@@ -34,6 +34,7 @@ export class Interface {
     joueurs: el<HTMLDivElement>('joueurs'),
     accueil: el<HTMLDivElement>('accueil'),
     niveaux: el<HTMLDivElement>('niveaux'),
+    suite: el<HTMLDivElement>('suite'),
     fin: el<HTMLDivElement>('fin'),
   };
   private pause = el<HTMLDivElement>('pause');
@@ -47,7 +48,6 @@ export class Interface {
   private actionsExamen = el<HTMLDivElement>('examen-actions');
   private btnExamen = el<HTMLButtonElement>('btn-examen');
   private descriptionExamen = el<HTMLParagraphElement>('examen-description');
-  private btnSac = el<HTMLButtonElement>('btn-sac');
   private btnCarnet = el<HTMLButtonElement>('btn-carnet');
   private btnIndice = el<HTMLButtonElement>('btn-indice');
   private panneauIndices = el<HTMLDivElement>('indices');
@@ -130,6 +130,7 @@ export class Interface {
     this.majReglages();
 
     // Fin de niveau
+    el('btn-suite').addEventListener('click', () => this.versLesPortes());
     el('btn-fin-niveaux').addEventListener('click', () => this.ecranNiveaux());
     el('btn-fin-rejouer').addEventListener('click', () => this.lancerNiveau(true));
 
@@ -159,7 +160,7 @@ export class Interface {
       if (!this.panneauCarnet.hidden) this.fermerCarnet();
       else if (!this.panneauIndices.hidden) this.fermerIndices();
       else if (!this.pause.hidden) this.fermerPause();
-      else if (!this.enJeu || this.modeCourant === 'fin') return;
+      else if (!this.enJeu || this.termine()) return;
       else if (this.sacOuvert || this.examenCourant || jeu.etat().mode === 'zoom' || jeu.etat().porte) jeu.revenir();
       else this.ouvrirPause();
     });
@@ -172,7 +173,7 @@ export class Interface {
       if (document.hidden) return;
       this.gestes.tic({
         mode: etat.mode,
-        halos: etat.halos.length,
+        proches: etat.proches.length,
         libre:
           this.pause.hidden &&
           this.panneauCarnet.hidden &&
@@ -234,7 +235,7 @@ export class Interface {
 
   private montrer(ecran: Ecran | null): void {
     // Après une scène de fin, la pièce revient à son état de départ derrière les menus.
-    if (ecran !== 'fin' && ecran !== null && this.modeCourant === 'fin') {
+    if (ecran !== 'fin' && ecran !== 'suite' && ecran !== null && this.termine()) {
       this.jeu.lancer(null);
       document.body.classList.remove('scene-de-fin');
     }
@@ -361,7 +362,7 @@ export class Interface {
   /** Garde la partie en cours sur l'appareil. */
   private enregistrer(): void {
     window.clearTimeout(this.minuterieSauvegarde);
-    if (!this.enJeu || this.modeCourant === 'fin') return;
+    if (!this.enJeu || this.termine()) return;
     this.sauvegarde.garderPartie(NIVEAU, this.jeu.partie());
   }
 
@@ -382,7 +383,35 @@ export class Interface {
     el('fin-record').textContent = premiere ? '' : record ? 'Nouveau meilleur temps !' : `Ton meilleur temps : ${duree(meilleur)}.`;
     el('fin-record').hidden = premiere;
     el('fin-suite').textContent = `Le niveau ${NIVEAU + 1} est débloqué. Il arrive bientôt.`;
+    // Le niveau a une suite : une phrase d'abord, puis le joueur choisit sa porte.
+    const texte = this.jeu.suite();
+    el('suite-texte').textContent = texte ?? '';
+    this.montrer(texte ? 'suite' : 'fin');
+  }
+
+  /** Bouton « Suite » : le noir se lève, le joueur est devant les portes. */
+  private versLesPortes(): void {
+    if (!this.jeu.versLesPortes()) {
+      this.montrer('fin');
+      return;
+    }
+    this.montrer(null);
+    document.body.classList.remove('scene-de-fin');
+    this.hud.hidden = false;
+    this.jeu.suspendre(false);
+  }
+
+  /** Le joueur a poussé une porte qui mène à un niveau : le résultat du niveau qu'il vient de finir. */
+  porte(porte: { nom: string; niveau: number }): void {
+    el('fin-suite').textContent = `La porte « ${porte.nom} » mène au niveau ${porte.niveau}. Il arrive bientôt.`;
+    this.jeu.suspendre(true);
+    this.hud.hidden = true;
     this.montrer('fin');
+  }
+
+  /** Vrai une fois le niveau réussi (scène de fin, puis choix d'une porte). */
+  private termine(): boolean {
+    return this.modeCourant === 'fin' || this.modeCourant === 'portes';
   }
 
   /** Sur téléphone, on passe en plein écran à l'horizontale quand c'est permis. */
@@ -400,7 +429,7 @@ export class Interface {
   // ---------- Pause ----------
 
   private ouvrirPause(): void {
-    if (!this.enJeu || this.modeCourant === 'fin') return;
+    if (!this.enJeu || this.termine()) return;
     this.jeu.suspendre(true);
     el('pause-temps').textContent = `Temps de jeu : ${duree(this.jeu.etat().temps)}`;
     this.reposerRecommencer();
@@ -509,9 +538,8 @@ export class Interface {
 
   private majBoutons(): void {
     this.btnRetour.hidden = this.modeCourant !== 'zoom' && !this.examenCourant;
-    // Pendant qu'on tient un objet devant les yeux, les icônes s'effacent.
+    // Pendant qu'on tient un objet devant les yeux, le carnet et les indices s'effacent ; le sac reste là.
     const occupe = this.examenCourant !== null;
-    this.btnSac.hidden = occupe;
     this.btnCarnet.hidden = occupe;
     this.btnIndice.hidden = occupe;
   }
@@ -539,7 +567,7 @@ export class Interface {
   }
 
   private ouvrirCarnet(): void {
-    if (!this.enJeu || this.modeCourant === 'fin') return;
+    if (!this.enJeu || this.termine()) return;
     const liste = el('carnet-liste');
     liste.textContent = '';
     for (const entree of this.entreesCarnet) {
@@ -571,7 +599,7 @@ export class Interface {
   // ---------- Indices ----------
 
   private ouvrirIndices(): void {
-    if (!this.enJeu || this.modeCourant === 'fin') return;
+    if (!this.enJeu || this.termine()) return;
     this.afficherIndices(this.jeu.indice());
     this.panneauIndices.hidden = false;
   }

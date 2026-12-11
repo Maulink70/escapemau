@@ -38,13 +38,17 @@ export interface ObjetInteractif {
   id: string;
   nom: string;
   lieu: string;
-  /** Ce qui reçoit le halo. */
+  /** Ce qu'on voit de l'objet dans le décor. */
   objet: THREE.Object3D;
   /** Volume invisible qui facilite le toucher (caché quand l'objet n'est plus là). */
   zone?: THREE.Object3D;
   vue: VueRapprochee;
-  /** Faux quand l'objet a été emporté : plus de halo, plus de zoom. */
+  /** Faux quand l'objet a été emporté : plus de vue rapprochée. */
   actif: boolean;
+  /** Objet rangé dans un autre (une boîte dans une vitrine) : on y arrive depuis la vue rapprochée de celui-ci, et on y revient. */
+  dans?: string;
+  /** Phrase dite tant qu'on ne peut pas le regarder de près (meuble fermé…), sinon `null`. */
+  ferme?: () => string | null;
   /** Petite phrase d'aide affichée en vue rapprochée, selon l'état du moment. */
   astuce?: () => string | null;
   /** Appelé quand on arrive en vue rapprochée sur l'objet. */
@@ -202,6 +206,25 @@ export interface Sortie {
   regard: THREE.Vector3;
 }
 
+/** Une porte entre lesquelles le joueur choisit, une fois sorti du niveau. */
+export interface PorteSuivante {
+  id: string;
+  /** Le nom écrit sur la porte. */
+  nom: string;
+  objet: THREE.Object3D;
+  /** Numéro du niveau où elle mène ; `null` : la porte est bloquée. */
+  niveau: number | null;
+}
+
+/** Ce qui attend le joueur après la sortie : une phrase, puis des portes à choisir. */
+export interface Suite {
+  texte: string;
+  /** Où le joueur se tient pour choisir (x, z), et ce qu'il regarde. */
+  position: [number, number];
+  regard: THREE.Vector3;
+  portes: PorteSuivante[];
+}
+
 /** L'aide d'une étape : une piste vague, une piste précise, puis la solution. */
 export interface Indice {
   etape: string;
@@ -231,13 +254,15 @@ export interface Niveau {
   carnet: EntreeCarnet[];
   etapes: Etape[];
   sortie: Sortie;
+  /** Après la scène de fin : les portes vers la suite du jeu (absent : on passe tout de suite au résultat). */
+  suite?: Suite;
   /** Animations propres au niveau (portes, engrenages…), à chaque image. */
   avancer?(dt: number, moteur: Moteur): void;
   /**
    * L'aide pour l'étape où en est le joueur (`null` quand il n'y a plus rien à trouver).
    * Les trois paliers vont de la piste vague à la solution.
    */
-  indice(contexte: { sac: string[]; lumiere: boolean }): Indice | null;
+  indice(contexte: { sac: string[]; lumiere: boolean; regard: string | null }): Indice | null;
   /** Ce que le niveau retient en plus des pièces et du sac. */
   sauver(): Record<string, number | boolean>;
   restaurer(propre: Record<string, number | boolean>): void;

@@ -16,6 +16,7 @@ const jeu = new Jeu(canvas, creerNiveau1, {
   carnet: (entrees, nouvelle) => ui.carnet(entrees, nouvelle),
   changement: () => ui.changement(),
   fin: (resultat) => ui.fin(resultat),
+  porte: (porte) => ui.porte(porte),
   geste: (nom) => ui.geste(nom),
 });
 
