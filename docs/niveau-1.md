@@ -41,7 +41,7 @@ Pièce rectangulaire d'environ 6 m × 5 m, vue de dessus avec la porte d'entrée
    - sur le t-shirt de la **peluche** (étagère).
    Symboles proposés : lune, étoile, œil (des formes, pas des couleurs). Ils ne se lisent bien qu'une fois la pièce éclairée.
 6. **Coffret, face avant** : cadran à trois anneaux ; régler chaque anneau sur son symbole → déclic. Chaque symbole n'existe que sur un seul anneau : il n'y a pas d'ordre à deviner.
-7. **Coffret, face droite** : le tiroir est libéré, le tirer → **petit engrenage**.
+7. **Coffret, face droite** : dès que le cadran est bien réglé, le petit tiroir **s'ouvre tout seul** (demande de Mauro du 12/12/2026 ; avant, il était seulement libéré et il fallait le tirer) → **petit engrenage**.
 8. **Vitrine** : soulever le loquet ; à l'intérieur, une **boîte à trois molettes** (ajout de Mauro du 11/12/2026 : le grand engrenage est caché dans une boîte qu'on ouvre en résolvant une énigme). Au-dessus de chaque molette, un dessin gravé : une bougie, un cristal, un bocal. Il faut **compter ces objets dans la pièce** (4 bougies, 3 cristaux, 2 bocaux) et régler chaque molette sur le bon nombre de points → le couvercle se soulève → **grand engrenage**.
 9. **Coffret, face arrière** : poser chaque engrenage sur son axe (le grand sur le gros axe, le petit sur le fin).
 10. **Coffret, face gauche** : tourner la manivelle → les engrenages tournent, le couvercle se lève → **clé**.

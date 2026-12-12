@@ -230,16 +230,16 @@ async function scenarioNiveau(navigateur) {
   }
   e = await etat(p);
   verifier('lune, étoile, œil sous le repère : le cadran se déverrouille', e.propre.cadran === true && /Clic/.test(await message(p)), JSON.stringify(e.pieces) + ' ' + (await message(p)));
+  verifier('le cadran réglé, le petit tiroir du coffret s\'ouvre tout seul', (await attendre(p, () => window.__jeu.etat().pieces['tiroir-coffret'] === 1, null, 15000)) && (await etat(p)).sons.derniers.includes('tiroir'), JSON.stringify((await etat(p)).pieces));
+  await photo(p, '02b-tiroir-ouvert-tout-seul');
   pos = await aLEcran(p, pointAnneau(1));
   await p.mouse.click(pos.x, pos.y);
   await p.waitForTimeout(600);
   verifier('une fois le cadran résolu, les anneaux ne tournent plus', (await etat(p)).pieces['anneau-1'] === 2);
 
-  // Côté droit : le tiroir libéré et le petit engrenage
+  // Côté droit : le tiroir déjà ouvert et le petit engrenage
   await coffretVuDe(p, 1.2, 0);
-  pos = await aLEcran(p, 'tiroir-coffret');
-  await p.mouse.click(pos.x, pos.y);
-  verifier('le petit tiroir du coffret s\'ouvre', await attendre(p, () => window.__jeu.etat().pieces['tiroir-coffret'] === 1));
+  verifier('vu de côté, le petit tiroir est resté ouvert', (await etat(p)).pieces['tiroir-coffret'] === 1);
   await p.waitForTimeout(400);
   pos = await aLEcran(p, 'petit-engrenage');
   verifier('le petit engrenage est bien à l\'image', pos.devant && pos.x > 100 && pos.x < 1180 && pos.y > 80 && pos.y < 640, JSON.stringify(pos));

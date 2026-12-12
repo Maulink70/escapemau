@@ -604,7 +604,10 @@ export function creerNiveau1(): Niveau {
     cadranResolu = true;
     moteur.declic('fort');
     moteur.son('reussite', 0.2);
-    moteur.message('Clic ! Quelque chose s\'est libéré sur le côté droit du coffret.');
+    // Le petit tiroir du côté droit sort tout seul (demande de Mauro) : pas besoin d'aller le chercher.
+    glissiereCoffret.cible = 1;
+    moteur.son('tiroir', 0.35);
+    moteur.message('Clic ! Un petit tiroir s\'ouvre tout seul sur le côté droit du coffret.');
     moteur.rafraichir();
   }
   // Le repère : une petite pointe au-dessus du cadran.
@@ -613,7 +616,7 @@ export function creerNiveau1(): Niveau {
   repere.position.set(0, 0.1545, 0.143);
   coffret.add(repere);
 
-  // Face droite : un petit tiroir, verrouillé tant que le cadran n'est pas réglé.
+  // Face droite : un petit tiroir, verrouillé tant que le cadran n'est pas réglé ; il s'ouvre tout seul quand il l'est.
   const tiroirCoffret = new THREE.Group();
   tiroirCoffret.add(
     boite(0.012, 0.07, 0.17, M.laiton, 0, 0, 0),
@@ -1533,7 +1536,7 @@ const INDICES: Record<'lumiere' | 'cadran' | 'boite' | 'engrenages' | 'manivelle
     titre: 'Le mécanisme du coffret',
     paliers: [
       'Le cadran a libéré quelque chose sur le coffret. Fais-en le tour : il manque des pièces à l\'arrière.',
-      'Le petit tiroir sur le côté droit du coffret contient un engrenage. Un autre, plus grand, est enfermé dans une boîte, dans la vitrine.',
+      'Le petit tiroir qui s\'est ouvert sur le côté droit du coffret contient un engrenage. Un autre, plus grand, est enfermé dans une boîte, dans la vitrine.',
       'Prends le petit engrenage dans le tiroir du coffret. Sors le grand de la boîte de la vitrine (elle a sa propre énigme). Regarde le coffret de près, par l\'arrière, et glisse chaque roue dessus.',
     ],
   },
@@ -1585,7 +1588,7 @@ function creerEtapes(): Etape[] {
   ): EtatNiveau => ({ sac, pieces, lumiere, carnet, propre });
   const manette = { 'tiroir-bureau': 1, poignee: 1, tige: 1 };
   const lumiere = { ...manette, 'manette-interrupteur': 1 };
-  const cadran = { ...lumiere, 'anneau-1': CADRAN[0].cible, 'anneau-2': CADRAN[1].cible, 'anneau-3': CADRAN[2].cible };
+  const cadran = { ...lumiere, 'anneau-1': CADRAN[0].cible, 'anneau-2': CADRAN[1].cible, 'anneau-3': CADRAN[2].cible, 'tiroir-coffret': 1 };
   const molettes = Object.fromEntries(MOLETTES.map((m, i) => [`molette-${i + 1}`, m.nombre - 1]));
   const roues = { ...cadran, 'tiroir-coffret': 1, 'petit-engrenage': 1, loquet: 1, ...molettes, 'grand-engrenage': 1 };
   const cle = { ...roues, cle: 1 };
