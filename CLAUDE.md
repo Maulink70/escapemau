@@ -303,6 +303,7 @@ Première idée de Mauro en section 3.7 (grande pièce haute, moderne et gothiqu
   - **Après l'entrée** : `#bientot`, un petit cadre en bas de l'image (« Niveau 2 — Auvernier », « Le niveau 2 arrive bientôt. », « Retour à l'accueil »), la salle restant visible derrière. La musique joue pendant l'entrée et s'arrête au retour à l'accueil, où la pièce du niveau 1 est remise en place derrière le menu.
   - Sur un écran bas (téléphone à l'horizontale), ce cadre se fait petit et se range à droite, pour laisser voir la colonne.
   - Tests avant la dernière retouche de ce cadre (qui ne touche que `style.css`) : `npm run build` ; niveau 101 sur 101, aides 59 sur 59 ; captures regardées sur ordinateur et téléphone.
+  - **Tests sur la compilation finale (tiroir automatique + ce lot)** : `npm run build` ; socle 47 sur 47, sac 72 sur 72, niveau 101 sur 101, aides 59 sur 59 (ordinateur à la souris, tablette et téléphone au doigt). Planche de captures remise à Mauro.
   - La salle est une **ébauche** : rien n'y est jouable, et son dessin n'engage pas le vrai niveau 2 (à définir avec Mauro, section 3.7).
 - À savoir pour les tests : `serveur.kill()` n'arrête que le lanceur `npx` ; le serveur `vite preview` qu'il a démarré reste ouvert sur le port 4173 après un test. Le test suivant s'en sert sans souci (il sert le même dossier `dist/`), mais il faut l'arrêter à la main en fin de session (`ps` puis `kill` de son numéro).
 
