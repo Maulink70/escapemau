@@ -212,7 +212,7 @@ export interface PorteSuivante {
   /** Le nom écrit sur la porte. */
   nom: string;
   objet: THREE.Object3D;
-  /** Numéro du niveau où elle mène ; `null` : la porte est bloquée. */
+  /** Numéro du niveau où elle mène ; `null` : la porte est fermée à clé. */
   niveau: number | null;
 }
 
@@ -231,6 +231,32 @@ export interface Indice {
   /** Ce que le joueur cherche à faire à cette étape, en quelques mots. */
   titre: string;
   paliers: [string, string, string];
+}
+
+/** Un plan d'une scène d'entrée : où est la caméra, ce qu'elle regarde, et le temps mis pour y arriver. */
+export interface PlanEntree {
+  position: THREE.Vector3;
+  regard: THREE.Vector3;
+  /** Secondes pour arriver à ce plan depuis le précédent. */
+  duree: number;
+}
+
+/**
+ * Scène d'entrée d'un niveau : un petit film joué par le moteur, sans que le joueur ait la main
+ * (une porte s'ouvre, on entre, on découvre la salle). Elle a son propre décor.
+ */
+export interface Entree {
+  groupe: THREE.Group;
+  depart: { position: THREE.Vector3; regard: THREE.Vector3 };
+  plans: PlanEntree[];
+  /** Force des reflets d'ambiance pendant la scène. */
+  reflets: number;
+  /** Brume qui noie le fond de la salle. */
+  brume?: { couleur: number; pres: number; loin: number };
+  /** Ce qui bouge tout seul (porte, lumières) : `t` = secondes depuis le début. */
+  avancer?(t: number): void;
+  /** Bruitages, chacun à sa seconde. */
+  sons?: { nom: NomSon; a: number }[];
 }
 
 export interface Niveau {

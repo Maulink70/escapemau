@@ -844,6 +844,67 @@ body.scene-de-fin #fondu {
   padding: 16px;
 }
 
+/* Un cadre posé en bas de l'image, qui laisse voir le décor derrière lui. */
+.ecran-leger {
+  align-items: flex-end;
+  background: linear-gradient(to bottom, rgba(8, 7, 5, 0) 40%, rgba(8, 7, 5, 0.78));
+  padding-bottom: max(18px, env(safe-area-inset-bottom));
+  animation: apparition 0.9s ease-out;
+}
+
+.ecran-leger .carte-accueil {
+  width: min(92vw, 400px);
+  padding: 16px 22px 14px;
+  background: rgba(24, 20, 14, 0.86);
+}
+
+.ecran-leger .carte-accueil .sous-titre {
+  margin-bottom: 6px;
+}
+
+.ecran-leger .carte-accueil h2 {
+  font-size: 24px;
+  margin-bottom: 12px;
+}
+
+/* Écran bas (téléphone à l'horizontale) : le cadre se fait petit et se range à droite, pour laisser voir le décor. */
+@media (max-height: 520px) {
+  .ecran-leger {
+    justify-content: flex-end;
+    padding-right: max(16px, env(safe-area-inset-right));
+  }
+
+  .ecran-leger .carte-accueil {
+    width: min(46vw, 320px);
+    padding: 10px 14px;
+  }
+
+  .ecran-leger .carte-accueil .sous-titre {
+    font-size: 14px;
+    margin-bottom: 2px;
+  }
+
+  .ecran-leger .carte-accueil h2 {
+    font-size: 18px;
+    margin-bottom: 8px;
+  }
+}
+
+@keyframes apparition {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ecran-leger {
+    animation: none;
+  }
+}
+
 .carte-accueil {
   width: min(92vw, 460px);
   max-height: 96vh;

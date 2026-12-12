@@ -4,6 +4,7 @@
 import type { EtatExamen, EtatIndice, EtatSac, Geste, Jeu, Mode, Qualite, ResultatNiveau } from '../moteur/jeu';
 import { imageSymbole } from '../moteur/formes';
 import type { EntreeCarnet, ObjetInteractif } from '../niveaux/types';
+import { creerEntreeNiveau2 } from '../niveaux/niveau2';
 import { Sauvegarde, duree } from '../sauvegarde';
 import { Gestes } from './gestes';
 import { SacUI } from './sac';
@@ -23,7 +24,7 @@ function balise<K extends keyof HTMLElementTagNameMap>(nom: K, classe: string, t
   return e;
 }
 
-type Ecran = 'joueurs' | 'accueil' | 'niveaux' | 'suite' | 'fin';
+type Ecran = 'joueurs' | 'accueil' | 'niveaux' | 'suite' | 'fin' | 'bientot';
 
 /** Le seul niveau jouable pour l'instant ; le suivant est annoncé. */
 const NIVEAU = 1;
@@ -36,6 +37,7 @@ export class Interface {
     niveaux: el<HTMLDivElement>('niveaux'),
     suite: el<HTMLDivElement>('suite'),
     fin: el<HTMLDivElement>('fin'),
+    bientot: el<HTMLDivElement>('bientot'),
   };
   private pause = el<HTMLDivElement>('pause');
   private panneauCarnet = el<HTMLDivElement>('carnet');
@@ -131,7 +133,11 @@ export class Interface {
 
     // Fin de niveau
     el('btn-suite').addEventListener('click', () => this.versLesPortes());
-    el('btn-fin-niveaux').addEventListener('click', () => this.ecranNiveaux());
+    el('btn-fin-suite').addEventListener('click', () => this.entreeSuivante());
+    el('btn-bientot-accueil').addEventListener('click', () => {
+      this.jeu.suspendre(true);
+      this.ecranAccueil();
+    });
     el('btn-fin-rejouer').addEventListener('click', () => this.lancerNiveau(true));
 
     // En jeu
@@ -235,7 +241,7 @@ export class Interface {
 
   private montrer(ecran: Ecran | null): void {
     // Après une scène de fin, la pièce revient à son état de départ derrière les menus.
-    if (ecran !== 'fin' && ecran !== 'suite' && ecran !== null && this.termine()) {
+    if (ecran !== 'fin' && ecran !== 'suite' && ecran !== 'bientot' && ecran !== null && this.termine()) {
       this.jeu.lancer(null);
       document.body.classList.remove('scene-de-fin');
     }
@@ -382,7 +388,7 @@ export class Interface {
     el('fin-indices').textContent = String(resultat.indices);
     el('fin-record').textContent = premiere ? '' : record ? 'Nouveau meilleur temps !' : `Ton meilleur temps : ${duree(meilleur)}.`;
     el('fin-record').hidden = premiere;
-    el('fin-suite').textContent = `Le niveau ${NIVEAU + 1} est débloqué. Il arrive bientôt.`;
+    el('fin-suite').textContent = `Le niveau ${NIVEAU + 1} est débloqué.`;
     // Le niveau a une suite : une phrase d'abord, puis le joueur choisit sa porte.
     const texte = this.jeu.suite();
     el('suite-texte').textContent = texte ?? '';
@@ -403,15 +409,30 @@ export class Interface {
 
   /** Le joueur a poussé une porte qui mène à un niveau : le résultat du niveau qu'il vient de finir. */
   porte(porte: { nom: string; niveau: number }): void {
-    el('fin-suite').textContent = `La porte « ${porte.nom} » mène au niveau ${porte.niveau}. Il arrive bientôt.`;
+    el('fin-suite').textContent = `La porte « ${porte.nom} » mène au niveau ${porte.niveau}.`;
     this.jeu.suspendre(true);
     this.hud.hidden = true;
     this.montrer('fin');
   }
 
-  /** Vrai une fois le niveau réussi (scène de fin, puis choix d'une porte). */
+  /**
+   * Bouton « Suite » de l'écran de fin : l'entrée du niveau suivant se joue (la porte s'ouvre, on découvre
+   * la salle), puis un petit cadre annonce que ce niveau arrive bientôt.
+   */
+  private entreeSuivante(): void {
+    if (!this.jeu.jouerEntree(creerEntreeNiveau2(), () => this.montrer('bientot'))) {
+      this.ecranAccueil();
+      return;
+    }
+    this.montrer(null);
+    document.body.classList.remove('scene-de-fin');
+    this.hud.hidden = true;
+    this.jeu.suspendre(false);
+  }
+
+  /** Vrai une fois le niveau réussi (scène de fin, choix d'une porte, entrée du niveau suivant). */
   private termine(): boolean {
-    return this.modeCourant === 'fin' || this.modeCourant === 'portes';
+    return this.modeCourant === 'fin' || this.modeCourant === 'portes' || this.modeCourant === 'entree';
   }
 
   /** Sur téléphone, on passe en plein écran à l'horizontale quand c'est permis. */

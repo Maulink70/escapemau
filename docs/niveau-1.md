@@ -16,7 +16,7 @@ Pièce rectangulaire d'environ 6 m × 5 m, vue de dessus avec la porte d'entrée
 | D | Interrupteur (mur de droite, près de l'entrée) | Boîtier en laiton sans manette | dès le début |
 | E | Table centrale, sous le spot | Le **coffret** | après la lumière |
 | F | Vitrine (mur de droite, vers le fond) | Fermée par un loquet ; dedans, une **boîte à molettes** qui cache le **grand engrenage** | après la lumière |
-| G | Porte du fond | Serrure → couloir, puis deux portes (« Auvernier » → niveau 2, « Savièse » bloquée) | après la lumière |
+| G | Porte du fond | Serrure → couloir, puis deux portes (« Auvernier » → niveau 2, « Savièse » fermée à clé) | après la lumière |
 | T | Tableau (mur de droite) | Un symbole peint | visible après la lumière |
 | — | Fenêtre (mur de gauche) | Faible lueur qui laisse deviner les meubles | — |
 
@@ -48,7 +48,8 @@ Pièce rectangulaire d'environ 6 m × 5 m, vue de dessus avec la porte d'entrée
 
 ### 3. Sortir
 11. **Porte du fond** : la clé dans la serrure, la tourner → scène de fin (la porte s'ouvre, on avance dans le couloir).
-12. **Après la porte** (demande de Mauro du 11/12/2026) : un texte « Facile hein ? Maintenant les choses sérieuses… » avec un bouton « Suite », qui place le joueur devant **deux portes** : « **Auvernier** » (mène au niveau 2) et « **Savièse** » (bloquée par une barre et un cadenas). Le niveau 1 est compté comme terminé dès la scène de fin.
+12. **Après la porte** (demande de Mauro du 11/12/2026) : un texte « Facile hein ? Maintenant les choses sérieuses… » avec un bouton « Suite », qui place le joueur devant **deux portes** : « **Auvernier** » (mène au niveau 2) et « **Savièse** » (fermée à clé ; une porte comme l'autre, sans barre ni cadenas depuis le 12/12/2026). Le niveau 1 est compté comme terminé dès la scène de fin.
+13. **Écran de fin** (demande de Mauro du 12/12/2026) : pousser « Auvernier » affiche « Niveau 1 terminé » (temps, indices) avec deux boutons, « **Suite** » et « **Rejouer** ». « Suite » joue l'entrée du niveau 2 (la porte s'ouvre, on entre dans la grande salle, on découvre la colonne), puis « Le niveau 2 arrive bientôt. » tant que ce niveau n'existe pas.
 
 ## Objets du sac
 

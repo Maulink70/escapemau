@@ -13,6 +13,7 @@ import { Sons, type NomSon } from './sons';
 import type {
   Article,
   Bascule,
+  Entree,
   EntreeCarnet,
   Etape,
   EtatNiveau,
@@ -28,7 +29,7 @@ import type {
 } from '../niveaux/types';
 
 /** « fin » : la scène de fin du niveau se joue, on ne touche plus à rien. */
-export type Mode = 'piece' | 'deplacement' | 'zoom' | 'fin' | 'portes';
+export type Mode = 'piece' | 'deplacement' | 'zoom' | 'fin' | 'portes' | 'entree';
 
 /** Partie en cours, telle qu'on l'enregistre sur l'appareil. */
 export interface Partie {
@@ -255,6 +256,9 @@ export class Jeu {
   private lumiereCible = 0;
   private lumiere = 0;
   private astucesRestantes = 3;
+  /** Scène d'entrée d'un niveau en train d'être jouée (le joueur n'a pas la main). */
+  private entree: { scene: Entree; t: number; finie: boolean; fin: () => void } | null = null;
+  private readonly regardEntree = new THREE.Vector3();
 
   private enMarche = false;
   private dernierTemps = 0;
@@ -325,6 +329,7 @@ export class Jeu {
 
   /** Construit (ou reconstruit) le niveau : tout repart de zéro. */
   private chargerNiveau(): void {
+    this.quitterEntree();
     if (this.niveau) {
       this.scene.remove(this.niveau.groupe);
       liberer(this.niveau.groupe);
@@ -401,7 +406,9 @@ export class Jeu {
     this.examen.avancer(dt);
 
     const k = 1 - Math.exp(-dt * 16);
-    if (this.tenu) {
+    if (this.entree) {
+      this.avancerEntree(dt);
+    } else if (this.tenu) {
       // Un objet est tenu devant les yeux : la caméra ne bouge pas.
     } else if (this.transition) {
       this.positionLisse = null;
@@ -911,7 +918,7 @@ export class Jeu {
   /** La porte s'ouvre : on se place devant, on la regarde s'ouvrir, puis on avance au travers. */
   /** Vrai une fois le niveau réussi : la scène de fin, puis le choix d'une porte. */
   private get termine(): boolean {
-    return this.mode === 'fin' || this.mode === 'portes';
+    return this.mode === 'fin' || this.mode === 'portes' || this.mode === 'entree';
   }
 
   /** La phrase qui attend le joueur après la sortie (`null` : le niveau n'a pas de suite). */
@@ -938,13 +945,77 @@ export class Jeu {
     const porte = this.niveau.suite?.portes.find((p) => p.id === id);
     if (this.mode !== 'portes' || !porte) return false;
     if (porte.niveau === null) {
-      this.ecouteurs.message(`La porte « ${porte.nom} » est bloquée.`);
+      this.ecouteurs.message(`La porte « ${porte.nom} » est fermée à clé.`);
       this.sons.jouer('refus');
       return false;
     }
     this.sons.jouer('porte');
     this.ecouteurs.porte?.({ nom: porte.nom, niveau: porte.niveau });
     return true;
+  }
+
+  // ---------- Scène d'entrée d'un niveau ----------
+
+  /**
+   * Joue l'entrée d'un niveau : le niveau en cours s'efface, la caméra suit les plans de la scène,
+   * puis `fin` est appelé (la dernière image reste à l'écran). Possible seulement une fois le niveau réussi.
+   */
+  jouerEntree(scene: Entree, fin: () => void): boolean {
+    if (!this.fini || (this.mode !== 'fin' && this.mode !== 'portes')) return false;
+    this.transition = null;
+    this.zoomPiece = 1;
+    this.niveau.groupe.visible = false;
+    this.scene.add(scene.groupe);
+    this.scene.environmentIntensity = scene.reflets;
+    if (scene.brume) this.scene.fog = new THREE.Fog(scene.brume.couleur, scene.brume.pres, scene.brume.loin);
+    this.entree = { scene, t: 0, finie: false, fin };
+    scene.avancer?.(0);
+    this.camera.position.copy(scene.depart.position);
+    this.camera.lookAt(scene.depart.regard);
+    this.changerMode('entree');
+    return true;
+  }
+
+  private avancerEntree(dt: number): void {
+    const e = this.entree;
+    if (!e) return;
+    const avant = e.t;
+    e.t += dt;
+    for (const son of e.scene.sons ?? []) if (son.a >= avant && son.a < e.t) this.sons.jouer(son.nom);
+    e.scene.avancer?.(e.t);
+    let debut = 0;
+    let de = e.scene.depart;
+    let enRoute = false;
+    for (const plan of e.scene.plans) {
+      if (e.t < debut + plan.duree) {
+        const a = adoucir((e.t - debut) / plan.duree);
+        this.camera.position.lerpVectors(de.position, plan.position, a);
+        this.regardEntree.lerpVectors(de.regard, plan.regard, a);
+        enRoute = true;
+        break;
+      }
+      debut += plan.duree;
+      de = plan;
+    }
+    if (!enRoute) {
+      this.camera.position.copy(de.position);
+      this.regardEntree.copy(de.regard);
+    }
+    this.camera.lookAt(this.regardEntree);
+    if (!enRoute && !e.finie) {
+      e.finie = true;
+      e.fin();
+    }
+  }
+
+  /** Range le décor de la scène d'entrée et rend la main au niveau. */
+  private quitterEntree(): void {
+    if (!this.entree) return;
+    this.scene.remove(this.entree.scene.groupe);
+    liberer(this.entree.scene.groupe);
+    this.scene.fog = null;
+    this.entree = null;
+    if (this.niveau) this.niveau.groupe.visible = true;
   }
 
   private porteSous(x: number, y: number): string | null {
@@ -1026,7 +1097,7 @@ export class Jeu {
 
   private debutGlisser(x: number, y: number): void {
     this.manip = null;
-    if (this.transition || this.porte) return;
+    if (this.transition || this.porte || this.entree) return;
     if (this.tenu || this.montre) {
       // Le geste part de l'objet tenu : on l'emporte. Parti d'à côté, il le fera tourner.
       const article = this.tenu ? this.tenu.article : this.montre;
@@ -1168,7 +1239,7 @@ export class Jeu {
   }
 
   private zoomer(facteur: number): void {
-    if (this.transition || this.porte) return;
+    if (this.transition || this.porte || this.entree) return;
     if (this.tenu || this.montre) {
       this.examen.zoomer(facteur);
       return;
@@ -1296,6 +1367,7 @@ export class Jeu {
   }
 
   private appui(x: number, y: number): void {
+    if (this.entree) return;
     if (this.mode === 'portes') {
       const porte = this.porteSous(x, y);
       if (porte) this.choisirPorte(porte);
@@ -1758,6 +1830,7 @@ export class Jeu {
   etat() {
     return {
       mode: this.mode,
+      entree: this.entree ? { t: Math.round(this.entree.t * 10) / 10, finie: this.entree.finie } : null,
       enTransition: this.transition !== null,
       lieu: this.lieu?.id ?? null,
       position: [this.position[0], this.position[1]],

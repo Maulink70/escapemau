@@ -325,7 +325,7 @@ export function creerNiveau1(): Niveau {
     boite(0.1, HAUTEUR, 2.3, M.mur, 0.9, HAUTEUR / 2, NORD - 1.25),
     boite(1.9, HAUTEUR, 0.1, M.mur, 0, HAUTEUR / 2, Z_FOND - 0.05),
   );
-  // Au bout du couloir, deux portes : chacune porte son nom sur une plaque. Celle de droite est condamnée.
+  // Au bout du couloir, deux portes pareilles : chacune porte son nom sur une plaque. Celle de droite est fermée à clé.
   const portesSuivantes: PorteSuivante[] = [
     { id: 'auvernier', nom: 'Auvernier', niveau: 2 as number | null, x: -0.42 },
     { id: 'saviese', nom: 'Savièse', niveau: null, x: 0.42 },
@@ -347,14 +347,6 @@ export function creerNiveau1(): Niveau {
       boite(0.52, 0.15, 0.012, M.laiton, 0, 1.62, 0.055),
       plaque,
     );
-    if (niveau === null) {
-      // Condamnée : une barre de fer en travers, tenue par un gros cadenas.
-      const barre = boite(0.82, 0.07, 0.03, M.fer, 0, 0.98, 0.1);
-      barre.rotation.z = 0.12;
-      const anse = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.009, 8, 18, Math.PI), M.fer);
-      anse.position.set(0, 0.935, 0.125);
-      porte.add(barre, boite(0.1, 0.09, 0.035, M.laitonSombre, 0, 0.89, 0.125), anse);
-    }
     porte.position.set(x, 0, Z_FOND);
     porte.userData.porteSuivante = id;
     couloir.add(porte);
@@ -754,7 +746,7 @@ export function creerNiveau1(): Niveau {
     () => {
       if (!eclaire) return TROP_SOMBRE;
       if (!cadranResolu) return 'Les anneaux du cadran tournent : appuie dessus, ou fais-les tourner du doigt.';
-      if (glissiereCoffret.ouverture > 0.8 && !prisePetit.pris) return 'Appuie sur le petit engrenage pour le prendre.';
+      if (glissiereCoffret.ouverture > 0.8 && !prisePetit.pris) return 'Le petit tiroir du côté droit est ouvert : appuie sur le petit engrenage pour le prendre.';
       if (petitPose && grandPose && progression < 1) return 'Fais tourner la manivelle : appuie dessus, ou tourne-la du doigt.';
       if (progression >= 1 && !priseCle.pris) return 'Appuie sur la clé pour la prendre.';
       return null;
